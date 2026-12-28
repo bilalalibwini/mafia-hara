@@ -9,7 +9,7 @@ const { createHub } = require('./hub');
 const PORT = process.env.PORT || 3000;
 const hub = createHub(process.env);
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.svg': 'image/svg+xml' };
 const files = new Map();
 (function load(dir, base) {
   for (const f of fs.readdirSync(dir, { withFileTypes: true })) {

@@ -168,6 +168,7 @@ function createHub(vars) {
     look(ws, r, p, m) { r.room.setLook(p, m.n); },
     hush(ws, r, p, m) { r.room.hush(p, target(m.id)); },
     vote(ws, r, p, m) { r.room.vote(p, target(m.id)); },
+    pull(ws, r, p, m) { r.room.pull(p, target(m.id)); },
     ready(ws, r, p) { r.room.setReady(p); },
     chat(ws, r, p, m) { if (allow(ws, 'chat', 6, 6000)) r.room.say(p, m.text); else fail(ws, 'شوي شوي عالشات.'); },
     voice(ws, r, p, m) { r.room.setVoice(p, m.on === true); },

@@ -1,7 +1,8 @@
 'use strict';
 // ---------- الجوال الواحد ----------
 // نفس محرك القواعد بشتغل جوّا المتصفح، والشاشة بتعرض للي ماسك الجوال بس اللي إله حق يشوفه
-const setup = { names: [], looks: {}, judge: false, mafia: 0, reveal: true, day: 180, roles: { doctor: true, detective: true, sniper: true, jester: true }, kinds: { sheikh: true, silencer: true, extra: false }, ...(disk.get('local') || {}) };
+const setup = { names: [], looks: {}, judge: false, mafia: 0, reveal: true, day: 180, roles: {}, kinds: { sheikh: true, silencer: true, extra: false }, ...(disk.get('local') || {}) };
+setup.roles = { doctor: true, detective: true, sniper: true, chief: true, son: true, ...setup.roles };
 const WATCHER = { id: 'none', role: null, sub: null, alive: false, notes: [], voice: 0, plus: 0, fig: null };
 const cur = () => L.room.players.get(L.who);
 
@@ -30,12 +31,12 @@ function paintSetup() {
   <h3>الأدوار ${n < 4 ? '(لو كنتوا 4)' : ''}</h3>
   <ul class="comp">${comp.map(([r, k]) => `<li class="${KINDS[r] ? 'mafia' : r}">${roleIcon(r)}<span>${(KINDS[r] || ROLES[r]).n}${k > 1 ? ` × ${k}` : ''}</span></li>`).join('')}</ul>
   <div class="sets">
-    ${['doctor', 'detective', 'sniper', 'jester'].map((r) => sw('roles.' + r, ROLES[r].n, setup.roles[r])).join('')}
+    ${BASE.map((r) => sw('roles.' + r, ROLES[r].n, setup.roles[r])).join('')}
     ${Object.keys(KINDS).map((k) => sw('kinds.' + k, KINDS[k].n, setup.kinds[k])).join('')}
     <label class="row"><span>عدد المافيا</span>${pickOne('mafia', [[0, 'حسب العدد'], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5]], setup.mafia)}</label>
     <label class="row"><span>وقت النقاش</span>${pickOne('day', [[60, 'دقيقة'], [120, 'دقيقتين'], [180, '3 دقايق'], [300, '5 دقايق']], setup.day)}</label>
     ${sw('reveal', 'اكشف دور اللي بطلع', setup.reveal)}
-    ${'speechSynthesis' in window ? `<label class="row"><span>احكي الأحداث بصوت عالي</span><input type="checkbox" class="sw" data-l="speak" ${speak ? 'checked' : ''}></label>` : ''}
+    <label class="row"><span>المعلّق الصوتي</span><input type="checkbox" class="sw" data-l="speak" ${speak ? 'checked' : ''}></label>
   </div>`);
 }
 const saveSetup = () => { disk.set('local', setup); paintSetup(); };
@@ -56,7 +57,7 @@ $('setup').addEventListener('change', (e) => {
   const k = e.target.dataset.l;
   if (!k) return;
   const v = e.target.type === 'checkbox' ? e.target.checked : Number(e.target.value);
-  if (k === 'speak') { speak = v; disk.set('speak', v); if (v) say('تمام، رح أحكي من هالجهاز.'); return; }
+  if (k === 'speak') { speak = v; disk.set('speak', v); if (v) sfx.talk(['day']); else sfx.hush(); return; }
   const [a, b] = k.split('.');
   if (b) setup[a][b] = v; else setup[a] = v;
   saveSetup();
@@ -77,6 +78,7 @@ function localBegin() {
   const err = room.start(host);
   if (err) { L = null; return toast(err.error); }
   document.body.classList.add('local', 'chatOff');
+  if (speak) sfx.talk(['reveal'], 900);
   keepAwake();
 }
 
@@ -84,7 +86,7 @@ const seats = () => L.room.seats();
 function onPhase() {
   const r = L.room;
   L.phaseId = r.phaseId;
-  L.voting = r.phase === 'vote';
+  L.voting = r.phase === 'vote' || r.phase === 'pull';
   L.who = null;
   L.steps = null;
   L.queue = [];
@@ -119,6 +121,14 @@ function refresh() {
   if (L.at !== at) { L.at = at; $('stage').scrollTop = 0; }
   if (fresh) {
     if (r.phase !== 'reveal') { lastPhase = r.phase; announce(); }
+  }
+  // مع حكم: المعلّق بنادي كل دور بوقته، وبنيّم اللي قبله
+  if (L.steps && L.said !== `${r.phaseId}.${L.step}`) {
+    L.said = `${r.phaseId}.${L.step}`;
+    const s = L.steps[L.step];
+    const sheikh = seats().some((p) => p.sub === 'sheikh');
+    const list = [...(L.step === 0 ? ['night'] : [L.steps[L.step - 1].k === 'mafia' ? 'sleepall' : 'sleep']), ...(s ? [s.k, ...(s.k === 'mafia' && sheikh ? ['sheikh'] : [])] : [])];
+    if (speak) sfx.talk(list, L.step === 0 ? 1800 : 250);
   }
 }
 
@@ -155,6 +165,7 @@ function localWords() {
   }
   if (phase === 'day') { const q = S.silenced ? `${name(S.silenced)} ساكت اليوم، بس بصوّت.` : 'لما تخلصوا نقاش، ابدأوا التصويت.'; return ['احكوا. مين المافيا؟', q]; }
   if (phase === 'vote') return ['مين بطلع من الحارة؟', 'صوّتوا برفع الإيد، واضغطوا على اللي أخذ أكثر أصوات.'];
+  if (phase === 'pull') return [`طلع ${name(S.report.out)}، ولد الصالحين`, 'اسألوه: مين شاكك إنه مافيا؟ اضغطوا على شباكه.'];
   if (phase === 'verdict' && !S.report.out) return ['ما حدا طلع', 'الليل نازل كمان مرة.'];
   return null;
 }
@@ -184,6 +195,7 @@ function localActions() {
   if (phase === 'dawn' || phase === 'verdict') return btn('localNext', 'كمّل', 'main');
   if (phase === 'day') return btn('localNext', 'ابدأوا التصويت', 'main');
   if (phase === 'vote') return btn('localVote', on ? `طلّعوا ${esc(on.name)}` : 'اختاروا شباك', 'main', on ? '' : 'disabled') + btn('localNoVote', 'ما حدا طلع أو تعادل');
+  if (phase === 'pull') return btn('localPull', on ? `اسحبوا ${esc(on.name)}` : 'اختاروا شباك', 'red', on ? '' : 'disabled') + btn('localNext', 'ما بده يسحب حدا');
   if (phase === 'ended') return btn('localAgain', 'لعبة جديدة بنفس الأسماء', 'main');
   return '';
 }
@@ -204,6 +216,7 @@ function localSend(o) {
 }
 
 function localClose() {
+  sfx.hush();
   L.room.destroy();
   L = null;
   S = null;
@@ -235,6 +248,7 @@ Object.assign(doIt, {
   localStep() { L.step++; sel = null; refresh(); },
   localNext() { L.room.next(); },
   localVote() { sfx.play('ok'); const t = sel; const by = L.room.alive().find((p) => p.id !== t); L.room.votes.clear(); L.room.vote(by, t); L.room.next(); },
+  localPull() { L.room.pull(L.room.players.get(L.room.report.out), sel); },
   localNoVote() { L.room.votes.clear(); L.room.next(); },
   localAgain: localClose,
   localRoles() {
@@ -246,22 +260,21 @@ window.addEventListener('beforeunload', (e) => { if (L && L.room.phase !== 'ende
 // ---------- الدليل ----------
 function guideHtml() {
   const role = (k, x) => `<li>${roleIcon(k)}<span><b>${x.n}</b>${x.d}</span></li>`;
-  const town = ['citizen', 'doctor', 'detective', 'sniper', ...(shop.open ? EXTRA : [])];
+  const town = ['citizen', 'chief', 'son', 'doctor', 'detective', 'sniper', ...(shop.open ? EXTRA : [])];
   return `<h3>دليل اللعبة</h3>
-  <p>في الحارة مافيا متخبية بين الناس. البلد بدها تكشفهم، والمافيا بدها تخلّص على الباقي قبل ما تنكشف.</p>
+  <p>في الحارة مافيا متخبية بين الناس. الصالحين بدهم يكشفوهم، والمافيا بدها تخلّص على الباقي قبل ما تنكشف.</p>
   <details open><summary>كيف بتمشي اللعبة</summary><ol class="steps">
     <li><b>الأدوار:</b> كل واحد بشوف دوره لحاله. ما تفرجوه لحدا.</li>
     <li><b>الليل:</b> المافيا بتختار ضحية، وأصحاب الأدوار بستعملوا قدراتهم. الكل بختار حدا عشان ما ينكشف مين إله دور.</li>
-    <li><b>الصبح:</b> بنعرف مين مات، ومين المافيا سكّتته.</li>
+    <li><b>الصبح:</b> بنعرف مين مات، ومين المافيا سكّتته. أونلاين، اللي مات بشوف كل الأدوار، وممنوع يخبّر.</li>
     <li><b>النقاش:</b> احكوا، اتهموا، ودافعوا عن حالكم. الكذب مسموح.</li>
     <li><b>التصويت:</b> اللي بياخد أكثر أصوات بطلع. التعادل يعني ما حدا بطلع.</li>
     <li>بترجعوا لليل، لحد ما يربح فريق.</li></ol></details>
   <details><summary>مين بربح</summary><ul class="plain">
-    <li><b>البلد:</b> لما ما يضل ولا مافيا.</li>
-    <li><b>المافيا:</b> لما يصير عددهم قد الباقيين أو أكثر.</li>
-    <li><b>المهرج:</b> إذا البلد صوّتت عليه وطلّعته. بربح لحاله وبتخلص اللعبة.</li></ul></details>
+    <li><b>الصالحين:</b> لما ما يضل ولا مافيا.</li>
+    <li><b>المافيا:</b> لما يصير عددهم قد الباقيين أو أكثر.</li></ul></details>
   <details><summary>أدوار المافيا</summary><ul class="roles">${role('mafia', ROLES.mafia)}${Object.entries(KINDS).map(([k, x]) => role(k, x)).join('')}</ul></details>
-  <details><summary>أدوار البلد والمهرج</summary><ul class="roles">${town.map((k) => role(k, ROLES[k])).join('')}${role('jester', ROLES.jester)}</ul></details>
+  <details><summary>أدوار الصالحين</summary><ul class="roles">${town.map((k) => role(k, ROLES[k])).join('')}</ul></details>
   <details><summary>طرق اللعب</summary><ul class="plain">
     <li><b>أونلاين:</b> واحد بفتح غرفة وببعت الكود، وكل واحد بفوت من جهازه.</li>
     <li><b>جوال واحد:</b> بتكتبوا الأسماء وبتمرّروا الجوال. كل واحد بشوف شاشته لحاله.</li>

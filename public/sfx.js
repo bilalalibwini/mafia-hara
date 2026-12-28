@@ -105,17 +105,48 @@ const sfx = (() => {
     spared() { const t = now(); riff([[4, 0], [5, 1], [0, 2]], t, 0.22, 0.35); },
     town() { const t = now(); riff([[0, 0], [4, 1], [7, 2], [12, 3], [11, 4], [12, 5], [16, 6]], t, 0.17, 0.42); [0, 0.34, 0.68, 1.02].forEach((x, i) => (i % 2 ? tak(t + x, 0.4) : doum(t + x, 0.6))); for (let i = 0; i < 9; i++) tak(t + 1.3 + Math.random() * 0.9, 0.18); },
     mafia() { const t = now(); riff([[-12, 0], [-11, 1.5], [-8, 2.5], [-11, 3.5], [-12, 5]], t, 0.28, 0.65); tone(55, t, 3, 0.35, 'sawtooth', 52, 0.3); doum(t, 0.8); doum(t + 1.4, 0.8); },
-    jester() { const t = now(); tone(300, t, 0.3, 0.16, 'triangle', 900); tone(900, t + 0.32, 0.3, 0.16, 'triangle', 260); riff([[12, 0], [13, 1], [16, 2], [13, 3], [12, 4], [19, 6]], t + 0.65, 0.11, 0.35); },
   };
   const play = (n) => { if (S_[n] && wake()) try { S_[n](); } catch { /* صوت ناقص مش مشكلة */ } };
 
+  // المعلّق: مقاطع جاهزة بتنلعب ورا بعض، وأي مرحلة جديدة بتقطع اللي قبلها
+  const clips = new Map();
+  let turn = 0;
+  let nowPlaying = null;
+  const load = (n) => {
+    if (!clips.has(n)) clips.set(n, fetch(`/voice/${n}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status))).then((b) => ctx.decodeAudioData(b)).catch(() => { clips.delete(n); return null; }));
+    return clips.get(n);
+  };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  function hush() { turn++; try { nowPlaying?.stop(); } catch { /* خلص */ } nowPlaying = null; }
+  async function talk(names, delay = 0) {
+    hush();
+    if (!wake() && !ctx) return;
+    const me = turn;
+    names.forEach(load);
+    await wait(delay);
+    for (const n of names) {
+      const buf = await load(n);
+      if (me !== turn || !on) return;
+      if (!buf) continue;
+      const s = ctx.createBufferSource();
+      const g = ctx.createGain();
+      g.gain.value = 1.5;
+      s.buffer = buf;
+      s.connect(g).connect(out);
+      s.start();
+      nowPlaying = s;
+      await wait(buf.duration * 1000 + 450);
+      if (me !== turn) return;
+    }
+  }
+
   return {
-    play, wake,
+    play, wake, talk, hush,
     get on() { return on; },
-    toggle() { on = !on; disk.set('sfx', on); if (on) { wake(); setTimeout(() => play('join'), 60); } else if (ctx) out.gain.value = 0; },
+    toggle() { on = !on; disk.set('sfx', on); if (on) { wake(); setTimeout(() => play('join'), 60); } else if (ctx) { hush(); out.gain.value = 0; } },
     phase(s) {
-      const n = { reveal: 'reveal', night: 'night', day: 'day', vote: 'ballot' }[s.phase]
-        || (s.phase === 'dawn' ? (s.report.deaths.length ? 'death' : 'dawn') : s.phase === 'verdict' ? (s.report.out ? 'verdict' : 'spared') : s.phase === 'ended' ? s.winner : null);
+      const n = { reveal: 'reveal', night: 'night', day: 'day', vote: 'ballot', pull: 'verdict' }[s.phase]
+        || (s.phase === 'dawn' ? (s.report.deaths.length ? 'death' : 'dawn') : s.phase === 'verdict' ? (s.report.pulled || (s.report.out) ? 'verdict' : 'spared') : s.phase === 'ended' ? s.winner : null);
       if (n) play(n);
     },
   };

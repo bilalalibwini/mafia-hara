@@ -18,7 +18,7 @@ const MAX_PLAYERS = 16;
 const EXTRA_ROLES = ['neighbor', 'mukhtar', 'stubborn']; // إضافات مدفوعة، بتشتغل لما يكون صاحب الغرفة مفعّل الباقة
 const THEMES = ['stone', 'yafa', 'nablus', 'ramadan'];
 const FIGURES = ['kufiya', 'thobe', 'elder', 'cat', 'chef'];
-const SPECIALS = ['doctor', 'detective', ...EXTRA_ROLES, 'sniper', 'jester']; // حسب الأولوية لما يكون العدد قليل
+const SPECIALS = ['doctor', 'detective', ...EXTRA_ROLES, 'chief', 'son', 'sniper']; // حسب الأولوية لما يكون العدد قليل
 const LOBBY_DROP_MS = 45_000;       // لاعب فصل وهو بغرفة الانتظار
 const GAME_DROP_MS = 5 * 60_000;    // لاعب فصل بنص اللعبة
 const HOST_DROP_MS = 60_000;        // صاحب الغرفة أو الحكم فصل
@@ -76,8 +76,8 @@ class Room {
     this.players = new Map();
     this.hostId = null;
     this.settings = {
-      judge: null, chat: true, voice: true, reveal: true, mafia: 0,
-      roles: { doctor: true, detective: true, sniper: true, jester: true, neighbor: false, mukhtar: false, stubborn: false },
+      judge: null, chat: true, voice: true, reveal: true, ghost: true, mafia: 0,
+      roles: { doctor: true, detective: true, sniper: true, chief: true, son: true, neighbor: false, mukhtar: false, stubborn: false },
       kinds: { sheikh: true, silencer: true, extra: false },
       theme: 'stone',
       night: 45, day: 120, vote: 45,
@@ -239,7 +239,7 @@ class Room {
     // الحكم: null يعني الموقع لحاله، وإلا أي لاعب حقيقي بالغرفة
     if (s.judge === null) c.judge = null;
     else if (typeof s.judge === 'string' && this.players.has(s.judge) && !this.players.get(s.judge).bot) c.judge = s.judge;
-    for (const k of ['chat', 'voice', 'reveal']) if (typeof s[k] === 'boolean') c[k] = s[k];
+    for (const k of ['chat', 'voice', 'reveal', 'ghost']) if (typeof s[k] === 'boolean') c[k] = s[k];
     if (s.roles && typeof s.roles === 'object') for (const r of SPECIALS) if (typeof s.roles[r] === 'boolean') c.roles[r] = s.roles[r];
     if (THEMES.includes(s.theme)) c.theme = s.theme;
     this.trim();
@@ -278,7 +278,7 @@ class Room {
 
   duration(phase) {
     const s = this.settings;
-    return { reveal: 10, night: s.night, dawn: 8, day: s.day, vote: s.vote, verdict: 8 }[phase] * 1000 * this.speed;
+    return { reveal: 10, night: s.night, dawn: 8, day: s.day, vote: s.vote, pull: 25, verdict: 8 }[phase] * 1000 * this.speed;
   }
 
   arm(ms) {
@@ -316,6 +316,7 @@ class Room {
       case 'dawn': return this.winner ? this.end(this.winner) : this.enter('day');
       case 'day': return this.enter('vote');
       case 'vote': return this.resolveVote();
+      case 'pull': return this.finishPull(null);
       case 'verdict': return this.winner ? this.end(this.winner) : this.enter('night');
     }
   }
@@ -474,11 +475,12 @@ class Room {
 
   resolveVote() {
     const tally = new Map();
-    let heavy = false; // صوت المختار بصوتين
+    const WEIGHT = { chief: 3, mukhtar: 2 };
+    const heavy = []; // أصوات محسوبة بأكثر من واحد
     for (const [k, v] of this.votes) {
-      const m = this.players.get(k).role === 'mukhtar';
-      heavy ||= m;
-      tally.set(v, (tally.get(v) || 0) + (m ? 2 : 1));
+      const { role } = this.players.get(k);
+      if (WEIGHT[role]) heavy.push(role);
+      tally.set(v, (tally.get(v) || 0) + (WEIGHT[role] || 1));
     }
     let out = null;
     let tie = false;
@@ -490,7 +492,26 @@ class Room {
     if (out) this.players.get(out).alive = false;
     this.report = { type: 'vote', out, tie, heavy };
     this.log.push({ round: this.round, type: 'vote', out, tie });
-    this.winner = out && this.players.get(out).role === 'jester' ? 'jester' : this.checkWin();
+    // ولد الصالحين إذا طلع بقدر يسحب معه واحد، وبعدها بس بنحسب مين ربح
+    if (out && this.players.get(out).role === 'son' && this.alive().length) return this.enter('pull');
+    this.winner = this.checkWin();
+    this.enter('verdict');
+  }
+
+  pull(p, target) {
+    if (this.phase !== 'pull' || this.report.out !== p.id) return;
+    const t = target === null ? null : this.players.get(target);
+    if (t === undefined || (t && (!t.alive || t.role === 'narrator'))) return;
+    this.finishPull(t);
+  }
+
+  finishPull(t) {
+    if (t) {
+      t.alive = false;
+      this.report.pulled = t.id;
+      this.log[this.log.length - 1].pulled = t.id;
+    }
+    this.winner = this.checkWin();
     this.enter('verdict');
   }
 
@@ -503,13 +524,14 @@ class Room {
 
   // ---------- لاعبين الكمبيوتر ----------
   scheduleBots() {
-    if (this.phase !== 'night' && this.phase !== 'vote') return;
+    if (!['night', 'vote', 'pull'].includes(this.phase)) return;
     const id = this.phaseId;
-    for (const b of this.alive()) {
+    const movers = this.phase === 'pull' ? [this.players.get(this.report.out)] : this.alive();
+    for (const b of movers) {
       if (!b.bot) continue;
       const t = setTimeout(() => {
         this.botTimers.delete(t);
-        if (id === this.phaseId && b.alive) this.botMove(b);
+        if (id === this.phaseId && (b.alive || this.phase === 'pull')) this.botMove(b);
       }, (1500 + randomInt(5000)) * this.speed);
       this.botTimers.add(t);
     }
@@ -517,6 +539,7 @@ class Room {
 
   botMove(b) {
     const others = this.alive().filter((p) => p !== b);
+    if (this.phase === 'pull') return this.pull(b, pick(others).id);
     if (this.phase === 'night') {
       if (b.sub === 'silencer' && this.hushPick === undefined) {
         const q = others.filter((p) => this.canHush(b, p.id));
@@ -590,7 +613,10 @@ class Room {
   // ---------- شو بشوف كل لاعب ----------
   view(me) {
     const over = this.phase === 'ended';
-    const all = me.role === 'narrator' || over;
+    // الميت بشوف كل الأدوار، إلا ولد الصالحين قبل ما يختار مين يسحب
+    const pulling = this.phase === 'pull' && this.report.out === me.id;
+    const ghost = this.settings.ghost && this.playing() && !!me.role && !me.alive && !pulling;
+    const all = me.role === 'narrator' || over || ghost;
     const night = this.phase === 'night';
     const showVotes = this.phase === 'vote' || this.phase === 'verdict';
     const lobbyCount = this.players.size - (this.players.has(this.settings.judge) ? 1 : 0);

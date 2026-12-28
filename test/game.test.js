@@ -16,7 +16,7 @@ function make(roles, opt = {}) {
 
 test('توزيع الأدوار منطقي لكل عدد وكل إعداد', () => {
   for (let n = 4; n <= 16; n++) for (let mafia = 0; mafia <= 5; mafia++) for (let b = 0; b < 16; b++) {
-    const roles = { doctor: !!(b & 1), detective: !!(b & 2), sniper: !!(b & 4), jester: !!(b & 8) };
+    const roles = { doctor: !!(b & 1), detective: !!(b & 2), sniper: !!(b & 4), chief: !!(b & 8), son: !!(b & 8) };
     const c = composition(n, { mafia, roles });
     assert.equal(Object.values(c).reduce((a, x) => a + x), n);
     assert.ok(c.mafia >= 1 && c.mafia < n / 2 && c.citizen >= 1);
@@ -46,15 +46,36 @@ test('القناص معه رصاصة وحدة، وقتل آخر مافيا بر�
   r.destroy();
 });
 
-test('المهرج بفوز بالتصويت، والتعادل ما بطلّع حدا', () => {
-  const { r, ps } = make(['mafia', 'jester', 'citizen', 'citizen', 'citizen']);
+test('التعادل ما بطلّع حدا، وولد الصالحين بسحب معه واحد قبل ما ينحسب الفوز', () => {
+  const { r, ps: [m, son, a, b, c] } = make(['mafia', 'son', 'citizen', 'citizen', 'citizen']);
   r.next(); r.next(); r.next();
   assert.equal(r.phase, 'vote');
-  r.vote(ps[0], ps[1].id); r.vote(ps[1], ps[0].id); r.next();
+  r.vote(m, son.id); r.vote(son, m.id); r.next();
   assert.ok(r.report.tie);
   r.next(); r.next(); r.next(); r.next();
-  r.vote(ps[0], ps[1].id); r.next(); r.next();
-  assert.equal(r.winner, 'jester');
+  r.vote(m, son.id); r.next();
+  assert.equal(r.phase, 'pull');
+  assert.equal(r.view(son).players.find((p) => p.id === m.id).role, null); // ما بشوف الأدوار قبل ما يختار
+  r.pull(a, m.id); assert.equal(r.phase, 'pull'); // بس هو بسحب
+  r.pull(son, m.id);
+  assert.equal(m.alive, false);
+  assert.equal(r.phase, 'verdict');
+  r.next();
+  assert.equal(r.winner, 'town');
+  assert.ok(b.alive && c.alive);
+  r.destroy();
+});
+
+test('زعيم الصالحين صوته بثلاثة، والميت بشوف الأدوار إذا الإعداد شغّال', () => {
+  const { r, ps: [m, chief, a, b] } = make(['mafia', 'chief', 'citizen', 'citizen', 'citizen', 'citizen']);
+  r.next(); r.next(); r.next();
+  r.vote(m, a.id); r.vote(b, a.id); r.vote(chief, b.id); r.next();
+  assert.equal(r.report.out, b.id);
+  assert.deepEqual(r.report.heavy, ['chief']);
+  assert.equal(r.view(b).players.find((p) => p.id === m.id).role, 'mafia');
+  assert.equal(r.view(a).players.find((p) => p.id === m.id).role, null);
+  r.settings.ghost = false;
+  assert.equal(r.view(b).players.find((p) => p.id === m.id).role, null);
   r.destroy();
 });
 
@@ -107,7 +128,7 @@ test('طلوع لاعب ما بعلّق اللعبة، وصاحب الغرفة �
 });
 
 test('مئات الألعاب الكاملة مع لاعبين كمبيوتر بتخلص لحالها', async () => {
-  const wins = { town: 0, mafia: 0, jester: 0 };
+  const wins = { town: 0, mafia: 0 };
   await Promise.all(Array.from({ length: 300 }, (_, i) => new Promise((done, bad) => {
     const r = new Room('x');
     const h = r.add('أنا').player;
@@ -119,5 +140,5 @@ test('مئات الألعاب الكاملة مع لاعبين كمبيوتر ب
     r.start(h);
   })));
   console.log(wins);
-  assert.equal(wins.town + wins.mafia + wins.jester, 300);
+  assert.equal(wins.town + wins.mafia, 300);
 });
