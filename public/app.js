@@ -19,7 +19,7 @@ const ROLES = {
   neighbor: { n: 'الجارة', d: 'كل ليلة بتراقبي بيت من الشباك. الصبح بتعرفي إذا صاحبه طلع ولا ضل نايم.', i: '<path d="M4 24c10-15 30-15 40 0-10 15-30 15-40 0z"/><circle cx="24" cy="24" r="6"/>' },
   mukhtar: { n: 'المختار', d: 'كلمتك مسموعة: صوتك بالتصويت محسوب بصوتين، وما حدا بعرف إنك إنت.', i: '<path d="M14 26l4-16h12l4 16zM10 27h28M24 10c6-5 9-2 12 6"/><path d="M12 42c3-8 21-8 24 0"/>' },
   stubborn: { n: 'العنيد', d: 'أول مرة بحاولوا يقتلوك بالليل، بتنجو. بعدها إنت زي أي مواطن.', i: '<path d="M24 5l16 6v12c0 10-7 17-16 20C15 40 8 33 8 23V11z"/>' },
-  narrator: { n: 'الراوي', d: 'بتشوف كل الأدوار وبتنقل اللعبة من مرحلة لمرحلة.', i: '<path d="M33 7a18 18 0 1 0 9 26A15 15 0 0 1 33 7z"/>' },
+  narrator: { n: 'الحكم', d: 'بتشوف كل الأدوار وبتنقل اللعبة من مرحلة لمرحلة.', i: '<path d="M33 7a18 18 0 1 0 9 26A15 15 0 0 1 33 7z"/>' },
 };
 const KINDS = {
   sheikh: { n: 'شيخ المافيا', d: 'إنت كبيرهم. إذا اختلفتوا على الضحية، كلمتك هي اللي بتمشي. انتبه من الشايب، لأنه بكشفك.', i: '<path d="M10 24c0-20 28-20 28 0v8H10z"/><path d="M8 18q16-9 32 0M8 23q16-9 32 0M17 34q7 12 14 0"/>' },
@@ -35,6 +35,7 @@ const IC = {
   mic: icon('<path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4"/>'),
   off: icon('<path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4M4 3l16 18"/>'),
   phone: icon('<path d="M3 14c5-6 13-6 18 0l-2 3-4-2v-2.500a12 12 0 0 0-6 0V15l-4 2z"/>'),
+  book: icon('<path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14"/>'),
   chat: icon('<path d="M4 5h16v11H10l-5 4v-4H4z"/>'),
   card: icon('<path d="M6 3h12v18H6zM12 9l2 3-2 3-2-3z"/>'),
 };
@@ -44,7 +45,9 @@ let ws, S = null, until = null, session = null, sel = null, lastPhase = null, un
 let speak = disk.get('speak') === true;
 let msgs = [];
 const winEls = new Map();
-const send = (o) => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
+let L = null; // لعبة الجوال الواحد (local.js)
+const send = (o) => (L ? localSend(o) : netSend(o));
+const netSend = (o) => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
 const voice = new Voice({
   send, box: $('audio'),
   onLevel: (loud) => winEls.forEach((el, id) => el.classList.toggle('loud', loud.has(id))),
@@ -70,12 +73,12 @@ function connect() {
   };
 }
 const request = (o) => { if (ws.readyState === 1) send(o); else { pending = o; toast('بنتصل بالسيرفر…'); } };
-setInterval(() => session && send({ t: 'ping' }), 25_000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (ws.readyState === 1) send({ t: 'ping' }); keepAwake(); } });
+setInterval(() => session && netSend({ t: 'ping' }), 25_000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (session && ws.readyState === 1) netSend({ t: 'ping' }); keepAwake(); } });
 
 let lock = null;
 async function keepAwake() {
-  if (!session || document.hidden || (lock && !lock.released)) return;
+  if (!(session || L) || document.hidden || (lock && !lock.released)) return;
   try { lock = await navigator.wakeLock?.request('screen'); } catch { /* مش مدعوم */ }
 }
 
@@ -191,13 +194,15 @@ function render() {
 }
 
 function words() {
+  const mine = L && localWords();
+  if (mine) return mine;
   const { phase, me, report, winner } = S;
   const nar = me.role === 'narrator';
   if (phase === 'lobby') {
     const miss = S.min - S.count;
     return [S.code, miss > 0 ? `ابعت الكود لصحابك. ناقصكم ${miss === 1 ? 'لاعب' : miss === 2 ? 'لاعبين' : miss + ' لاعبين'} عالأقل.` : isHost() ? `إنتو ${S.count}. ابدأ لما تكونوا جاهزين.` : 'بنستنى صاحب الغرفة يبدأ.'];
   }
-  if (phase === 'reveal') return nar ? ['إنت الراوي', 'الكل بشوف دوره هلأ. انقل عالليل لما يجهزوا.'] : ['شوف دورك', 'اضغط عالبطاقة وخلّي إصبعك عليها. انتبه مين قاعد جنبك.'];
+  if (phase === 'reveal') return nar ? ['إنت الحكم', 'الكل بشوف دوره هلأ. انقل عالليل لما يجهزوا.'] : ['شوف دورك', 'اضغط عالبطاقة وخلّي إصبعك عليها. انتبه مين قاعد جنبك.'];
   if (phase === 'night') {
     if (nar) return ['الحارة نايمة', 'هون بتشوف اختياراتهم أول بأول.'];
     if (!me.alive) return ['الحارة نايمة', 'إنت ميت. احكي مع الأموات بالشات.'];
@@ -220,7 +225,7 @@ function words() {
     return [d.length === 1 ? `مات ${name(d[0])}` : `مات ${d.map(name).join(' و')}`, (!S.settings.reveal ? 'الأدوار بتضل سر لآخر اللعبة.' : d.length === 1 ? `كان دوره: ${roleOf(d[0])}.` : d.map((id) => name(id) + was(id)).join('، ') + '.') + q];
   }
   if (phase === 'day' && q) return ['احكوا. مين المافيا؟', q.trim()];
-  if (phase === 'day') return ['احكوا. مين المافيا؟', !me.alive && !nar ? 'إنت ميت. بتسمع وبتشوف، بس ما بتأثر.' : S.auto ? 'إذا أغلبكم جاهز، بنبلش التصويت قبل ما يخلص الوقت.' : nar ? 'انقل عالتصويت لما يخلص النقاش.' : 'الراوي بقرر متى يبلش التصويت.'];
+  if (phase === 'day') return ['احكوا. مين المافيا؟', !me.alive && !nar ? 'إنت ميت. بتسمع وبتشوف، بس ما بتأثر.' : S.auto ? 'إذا أغلبكم جاهز، بنبلش التصويت قبل ما يخلص الوقت.' : nar ? 'انقل عالتصويت لما يخلص النقاش.' : 'الحكم بقرر متى يبلش التصويت.'];
   if (phase === 'vote') return ['مين بطلع من الحارة؟', me.alive ? 'التصويت مكشوف للكل. التعادل يعني ما حدا بطلع.' : 'الأحياء بصوّتوا هلأ.'];
   if (phase === 'verdict') {
     const two = report.heavy ? ' صوت المختار انحسب بصوتين.' : '';
@@ -232,6 +237,7 @@ function words() {
 }
 
 const canPick = (p) => {
+  if (L && !localPicks()) return L.voting ? p.alive : false;
   const { phase, me } = S;
   if (p.role === 'narrator' || p.left) return false;
   if (phase === 'lobby') return isHost() && p.id !== me.id;
@@ -248,10 +254,11 @@ function windows() {
   const { phase, me } = S;
   const list = S.players.filter((p) => phase === 'lobby' || p.role !== 'narrator');
   const box = $('wins');
-  const empty = phase === 'lobby' ? Math.max(0, Math.ceil(Math.max(S.min, list.length) / 3) * 3 - list.length) : 0;
+  const cols = list.length > 6 ? 4 : 3;
+  const empty = phase === 'lobby' ? Math.max(0, Math.ceil(Math.max(S.min, list.length) / cols) * cols - list.length) : 0;
   const keys = [...list.map((p) => p.id), ...Array.from({ length: empty }, (_, i) => 'e' + i)];
   for (const [id, el] of winEls) if (!keys.includes(id)) { el.remove(); winEls.delete(id); }
-  box.dataset.cols = keys.length > 9 ? 4 : 3;
+  box.dataset.cols = cols;
   keys.forEach((id, i) => {
     let el = winEls.get(id);
     if (!el) {
@@ -279,7 +286,8 @@ function windows() {
     el.children[1].textContent = n || '';
     el.children[2].textContent = p.name;
     const mum = S.silenced === id && p.alive && phase !== 'ended';
-    const tag = p.left ? 'غادر' : mum ? (id === me.id ? 'إنت، ساكت' : 'ساكت اليوم') : p.role && (id !== me.id || phase === 'ended') ? info(p).n : id === me.id ? 'إنت' : !p.on && !p.bot ? 'فصل' : phase === 'lobby' ? (id === S.hostId ? 'صاحب الغرفة' : p.bot ? 'كمبيوتر' : '') : p.voted && phase === 'vote' ? 'صوّت' : p.alive ? '' : 'مات';
+    const peek = L && !L.steps && p.alive && phase !== 'ended'; // الجوال بالنص: ما بنكتب دور حدا عايش
+    const tag = p.left ? 'غادر' : mum ? (id === me.id ? 'إنت، ساكت' : 'ساكت اليوم') : p.role && !peek && (id !== me.id || L?.steps || phase === 'ended') ? info(p).n : id === me.id && !L?.steps ? 'إنت' : !p.on && !p.bot ? 'فصل' : phase === 'lobby' ? (id === S.hostId ? 'صاحب الغرفة' : p.bot ? 'كمبيوتر' : '') : p.voted && phase === 'vote' ? 'صوّت' : p.alive ? '' : 'مات';
     el.children[3].textContent = tag;
     el.children[3].classList.toggle('bad', p.role === 'mafia' && tag === info(p).n);
     el.setAttribute('aria-label', [p.name, tag, n && n + ' أصوات'].filter(Boolean).join('، '));
@@ -293,6 +301,8 @@ const mates = () => { const m = S.me.role === 'mafia' ? S.players.filter((p) => 
 const notes = () => (S.me.notes.length ? `<span>${S.me.notes.map((n) => `${esc(name(n.id))}: ${said(n)}`).join('<br>')}</span>` : '');
 
 function actions() {
+  const mine = L ? localActions() : null;
+  if (mine !== null) return mine;
   const { phase, me } = S;
   const picked = sel && P(sel);
   const who = picked && (sel === me.id ? 'حالك' : esc(picked.name));
@@ -304,7 +314,7 @@ function actions() {
   if (phase === 'reveal' && me.role !== 'narrator') return card();
   if (phase === 'ended') return isHost() ? btn('reset', 'لعبة جديدة بنفس الغرفة', 'main') : '<p class="note">بنستنى صاحب الغرفة يفتح لعبة جديدة.</p>';
   if (me.role === 'narrator') {
-    if (S.auto || !isHost()) return '';
+    if (S.auto) return '';
     return btn('next', { reveal: 'ابدأ الليل', night: 'طلّع الصبح', dawn: 'كمّل', day: 'ابدأ التصويت', vote: 'سكّر التصويت', verdict: 'كمّل' }[phase], 'main');
   }
   if (phase === 'dawn' && me.role === 'neighbor') {
@@ -334,7 +344,7 @@ function actions() {
   return '';
 }
 
-const opts = (key, list) => `<select data-set="${key}" data-v="${S.settings[key]}" ${isHost() ? '' : 'disabled'}>${list.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>`;
+const opts = (key, list) => `<select data-set="${key}" data-v="${S.settings[key] ?? ''}" ${isHost() ? '' : 'disabled'}>${list.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>`;
 const check = (key, text, val) => `<label class="row"><span>${text}</span><input type="checkbox" class="sw" data-set="${key}" ${val ? 'checked' : ''} ${isHost() ? '' : 'disabled'}></label>`;
 function lobby() {
   const s = S.settings;
@@ -350,12 +360,13 @@ function lobby() {
   ${extras()}
   <h3>طريقة اللعب</h3>
   <div class="sets">
-    <label class="row"><span>مين الراوي</span>${opts('mode', [['auto', 'الموقع'], ['narrator', 'صاحب الغرفة']])}</label>
+    <label class="row"><span>مين الحكم</span>${opts('judge', [['', 'الموقع لحاله'], ...S.players.filter((p) => !p.bot).map((p) => [p.id, p.id === S.me.id ? `${esc(p.name)} (إنت)` : esc(p.name)])])}</label>
     ${check('chat', 'شات مكتوب', s.chat)}${check('voice', 'مكالمة صوتية', s.voice)}${check('reveal', 'اكشف دور اللي بطلع', s.reveal)}
-    ${s.mode === 'auto' ? `<label class="row"><span>وقت الليل</span>${opts('night', secs([30, 45, 60, 90]))}</label>
+    ${!s.judge ? `<label class="row"><span>وقت الليل</span>${opts('night', secs([30, 45, 60, 90]))}</label>
     <label class="row"><span>وقت النقاش</span>${opts('day', secs([60, 120, 180, 300, 600]))}</label>
     <label class="row"><span>وقت التصويت</span>${opts('vote', secs([30, 45, 60, 90]))}</label>` : ''}
   </div>
+  <p class="note">الحكم ما بلعب: بشوف كل الأدوار، وبنقل اللعبة من مرحلة لمرحلة على مهله.</p>
   <p class="note">قاعدين سوا أو على ديسكورد؟ سكّروا الشات والصوت من هون.</p>
   ${'speechSynthesis' in window ? `<div class="sets"><label class="row"><span>خلّي هالجهاز يحكي الأحداث بصوت عالي</span><input type="checkbox" class="sw" id="speak" ${speak ? 'checked' : ''}></label></div>` : ''}`;
 }
@@ -445,12 +456,14 @@ function story() {
 
 function dock() {
   if (!S) return;
+  if (L) return set($('dock'), localDock());
   const { me, settings } = S;
   let h = '';
   if (settings.voice) h += voice.on
-    ? `<button data-do="mute" class="${voice.muted ? '' : 'live'}">${voice.muted ? IC.off : IC.mic}<span>${voice.muted ? 'مكتوم' : 'المايك شغال'}</span></button><button data-do="hang">${IC.phone}<span>اطلع من الصوت</span></button>`
+    ? `<button data-do="mute" class="${voice.muted ? '' : 'live'}">${voice.muted ? IC.off : IC.mic}<span>${voice.muted ? 'مكتوم' : 'المايك'}</span></button><button data-do="hang">${IC.phone}<span>سكّر الصوت</span></button>`
     : `<button data-do="call">${IC.mic}<span>ادخل الصوت</span></button>`;
   if (me.role && S.phase !== 'ended') h += `<button data-do="role">${IC.card}<span>دوري</span></button>`;
+  h += `<button data-do="guide">${IC.book}<span>الدليل</span></button>`;
   h += `<button data-do="chat" class="chatBtn">${IC.chat}<span>الشات</span>${unread ? `<b>${unread > 9 ? '9+' : unread}</b>` : ''}</button>`;
   set($('dock'), h);
 }
@@ -481,8 +494,8 @@ const doIt = {
   ready: () => send({ t: 'ready' }),
   act() { send({ t: 'act', id: sel }); if (S.me.sub === 'silencer' && !S.me.hushDone) { S.me.acted = true; S.me.target = sel; sel = null; render(); } },
   skip() { sel = null; send({ t: 'act', id: null }); render(); },
-  hush() { send({ t: 'hush', id: sel }); sel = S.me.target; },
-  nohush() { send({ t: 'hush', id: null }); sel = S.me.target; },
+  hush() { send({ t: 'hush', id: sel }); sel = S.me.target; render(); },
+  nohush() { send({ t: 'hush', id: null }); sel = S.me.target; render(); },
   vote: () => send({ t: 'vote', id: sel }),
   novote() { sel = null; send({ t: 'vote', id: null }); render(); },
   async share() {
@@ -493,10 +506,11 @@ const doIt = {
   chat() { document.body.classList.toggle('chatOpen'); unread = 0; dock(); $('msgs').scrollTop = 1e9; if (wide.matches) $('text').focus(); },
   role() { dialog(card() + btn('close', 'سكّر')); },
   close: () => $('dlg').close(),
+  guide() { dialog(guideHtml()); $('dlg').scrollTop = 0; },
   shop() { dialog(shopHtml()); $('dlg').scrollTop = 0; },
   fig(b) { disk.set('fig', b.dataset.fig); send({ t: 'fig', id: b.dataset.fig }); },
   async copyPay() { try { await navigator.clipboard.writeText(shop.payTo); toast('انتسخ الرقم.'); } catch { toast(shop.payTo); } },
-  exit() { dialog(`<h3>بدك تطلع من الغرفة؟</h3><p>${S.phase === 'lobby' || S.phase === 'ended' || S.me.role === 'narrator' || !S.me.alive ? 'بتقدر ترجع بالكود لما تكون الغرفة بالانتظار.' : 'إذا طلعت هلأ، شخصيتك بتموت وما بتقدر ترجع لهالجولة.'}</p>${btn('leave', 'اطلع', 'red')}${btn('close', 'ضل')}`); },
+  exit() { if (L) return localExit(); dialog(`<h3>بدك تطلع من الغرفة؟</h3><p>${S.phase === 'lobby' || S.phase === 'ended' || S.me.role === 'narrator' || !S.me.alive ? 'بتقدر ترجع بالكود لما تكون الغرفة بالانتظار.' : 'إذا طلعت هلأ، شخصيتك بتموت وما بتقدر ترجع لهالجولة.'}</p>${btn('leave', 'اطلع', 'red')}${btn('close', 'ضل')}`); },
   leave() { send({ t: 'leave' }); },
   async call() { try { await voice.join(); dock(); } catch (e) { toast(e.message); } },
   mute() { voice.mute(!voice.muted); dock(); },
@@ -513,7 +527,7 @@ $('extra').addEventListener('change', (e) => {
   if (x.id === 'speak') { speak = x.checked; disk.set('speak', speak); if (speak) say('تمام، رح أحكي من هالجهاز.'); return; }
   const k = x.dataset.set;
   if (!k) return;
-  const v = x.type === 'checkbox' ? x.checked : k === 'mode' || k === 'theme' ? x.value : Number(x.value);
+  const v = x.type === 'checkbox' ? x.checked : k === 'judge' ? x.value || null : k === 'theme' ? x.value : Number(x.value);
   send({ t: 'settings', s: k.startsWith('role.') ? { roles: { [k.slice(5)]: v } } : k.startsWith('kind.') ? { kinds: { [k.slice(5)]: v } } : { [k]: v } });
 });
 
@@ -525,7 +539,7 @@ document.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'En
 document.addEventListener('keyup', hold(false));
 document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-hold]')) e.preventDefault(); });
 
-// ---------- الراوي الصوتي ----------
+// ---------- الصوت العالي ----------
 function say(t) {
   if (!speak || !('speechSynthesis' in window)) return;
   const u = new SpeechSynthesisUtterance(t);
