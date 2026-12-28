@@ -24,14 +24,13 @@ test('أنواع المافيا بتتوزع حسب العدد', () => {
   for (let n = 4; n <= 16; n++) assert.ok(composition(n, s).mafia < n / 2);
 });
 
-test('الشايب بشوف الشيخ بريء وغيره مافيا', () => {
+test('الشايب بكشف الشيخ، وقرار الشيخ بمشي لما يختلفوا', () => {
   const { r, ps } = game(['mafia:sheikh', 'mafia:silencer', 'detective', 'citizen', 'citizen', 'citizen']);
   r.act(ps[2], ps[0].id);
-  assert.equal(ps[2].notes[0].mafia, false);
-  ps[2].notes = []; r.actions.delete(ps[2].id);
-  r.act(ps[2], ps[1].id);
   assert.equal(ps[2].notes[0].mafia, true);
   assert.equal(r.view(ps[3]).players.some((p) => p.sub), false);
+  r.act(ps[0], ps[4].id); r.act(ps[1], ps[5].id); r.next();
+  assert.deepEqual(r.report.deaths, [ps[4].id]);
   r.destroy();
 });
 

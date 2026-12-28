@@ -34,7 +34,7 @@ function composition(n, s) {
   return c;
 }
 
-// أنواع المافيا. الشيخ بدخل بس لما يكون معه شريك، وإلا الشايب ما رح يلاقي حدا أبداً
+// أنواع المافيا. الشيخ كلمته بتمشي على شركائه، فبدخل بس لما يكون معه شريك
 const KINDS = ['sheikh', 'silencer', 'extra'];
 function mafiaKinds(count, k) {
   const out = [];
@@ -324,7 +324,7 @@ class Room {
     if (p.role === 'detective' && this.actions.get(p.id)) return; // التحقيق نهائي
     this.actions.set(p.id, target);
     if (p.role === 'detective' && target) {
-      p.notes.push({ round: this.round, id: target, mafia: this.players.get(target).role === 'mafia' && this.players.get(target).sub !== 'sheikh' });
+      p.notes.push({ round: this.round, id: target, mafia: this.players.get(target).role === 'mafia' });
     }
     if (p.role === 'mafia' && !p.bot) {
       for (const m of this.alive()) if (m.bot && m.role === 'mafia') this.actions.set(m.id, target);
@@ -376,7 +376,10 @@ class Room {
       const t = m.role === 'mafia' && this.actions.get(m.id);
       if (t) tally.set(t, (tally.get(t) || 0) + 1);
     }
-    if (tally.size) {
+    const boss = this.alive().find((p) => p.sub === 'sheikh');
+    const order = boss && this.actions.get(boss.id);
+    if (order) hits.add(order); // إذا اختلفوا، قرار الشيخ هو اللي بمشي
+    else if (tally.size) {
       const top = Math.max(...tally.values());
       hits.add(pick([...tally].filter(([, v]) => v === top).map(([k]) => k)));
     }
