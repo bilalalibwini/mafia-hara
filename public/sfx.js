@@ -145,7 +145,7 @@ const sfx = (() => {
     get on() { return on; },
     toggle() { on = !on; disk.set('sfx', on); if (on) { wake(); setTimeout(() => play('join'), 60); } else if (ctx) { hush(); out.gain.value = 0; } },
     phase(s) {
-      const n = { reveal: 'reveal', night: 'night', day: 'day', vote: 'ballot', pull: 'verdict' }[s.phase]
+      const n = { reveal: 'reveal', night: 'night', day: 'day', talk: s.turn?.i === 1 ? 'day' : 'join', defend: 'spared', vote: 'ballot', pull: 'verdict' }[s.phase]
         || (s.phase === 'dawn' ? (s.report.deaths.length ? 'death' : 'dawn') : s.phase === 'verdict' ? (s.report.pulled || (s.report.out) ? 'verdict' : 'spared') : s.phase === 'ended' ? s.winner : null);
       if (n) play(n);
     },

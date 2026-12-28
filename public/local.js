@@ -1,7 +1,7 @@
 'use strict';
 // ---------- الجوال الواحد ----------
 // نفس محرك القواعد بشتغل جوّا المتصفح، والشاشة بتعرض للي ماسك الجوال بس اللي إله حق يشوفه
-const setup = { names: [], looks: {}, judge: false, mafia: 0, reveal: true, day: 180, roles: {}, kinds: { sheikh: true, silencer: true, extra: false }, ...(disk.get('local') || {}) };
+const setup = { names: [], looks: {}, judge: false, mafia: 0, reveal: true, day: 180, style: 'free', turn: 60, roles: {}, kinds: { sheikh: true, silencer: true, extra: false }, ...(disk.get('local') || {}) };
 setup.roles = { doctor: true, detective: true, sniper: true, chief: true, son: true, ...setup.roles };
 const WATCHER = { id: 'none', role: null, sub: null, alive: false, notes: [], voice: 0, plus: 0, fig: null };
 const cur = () => L.room.players.get(L.who);
@@ -34,7 +34,8 @@ function paintSetup() {
     ${BASE.map((r) => sw('roles.' + r, ROLES[r].n, setup.roles[r])).join('')}
     ${Object.keys(KINDS).map((k) => sw('kinds.' + k, KINDS[k].n, setup.kinds[k])).join('')}
     <label class="row"><span>عدد المافيا</span>${pickOne('mafia', [[0, 'حسب العدد'], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5]], setup.mafia)}</label>
-    <label class="row"><span>وقت النقاش</span>${pickOne('day', [[60, 'دقيقة'], [120, 'دقيقتين'], [180, '3 دقايق'], [300, '5 دقايق']], setup.day)}</label>
+    <label class="row"><span>طريقة النهار</span>${pickOne('style', [['free', 'نقاش مفتوح'], ['classic', 'الكلاسيكية']], setup.style)}</label>
+    ${setup.style === 'classic' ? `<label class="row"><span>وقت كل لاعب بالكلام</span>${pickOne('turn', [[30, '30 ثانية'], [45, '45 ثانية'], [60, 'دقيقة'], [90, 'دقيقة ونص']], setup.turn)}</label>` : `<label class="row"><span>وقت النقاش</span>${pickOne('day', [[60, 'دقيقة'], [120, 'دقيقتين'], [180, '3 دقايق'], [300, '5 دقايق']], setup.day)}</label>`}
     ${sw('reveal', 'اكشف دور اللي بطلع', setup.reveal)}
     <label class="row"><span>المعلّق الصوتي</span><input type="checkbox" class="sw" data-l="speak" ${speak ? 'checked' : ''}></label>
   </div>`);
@@ -56,7 +57,7 @@ document.addEventListener('submit', (e) => {
 $('setup').addEventListener('change', (e) => {
   const k = e.target.dataset.l;
   if (!k) return;
-  const v = e.target.type === 'checkbox' ? e.target.checked : Number(e.target.value);
+  const v = e.target.type === 'checkbox' ? e.target.checked : k === 'style' ? e.target.value : Number(e.target.value);
   if (k === 'speak') { speak = v; disk.set('speak', v); if (v) sfx.talk(['day']); else sfx.hush(); return; }
   const [a, b] = k.split('.');
   if (b) setup[a][b] = v; else setup[a] = v;
@@ -71,7 +72,7 @@ function localBegin() {
   if (setup.judge) judge = room.add('الحكم').player;
   for (const n of setup.names) { const r = room.add(n); if (r.error) return toast(`${n}: ${r.error}`); if (Number.isInteger(setup.looks[n])) r.player.look = setup.looks[n]; }
   const host = [...room.players.values()][0];
-  room.configure(host, { judge: judge ? judge.id : null, mafia: setup.mafia, reveal: setup.reveal, day: setup.day, roles: setup.roles, kinds: setup.kinds, chat: false, voice: false });
+  room.configure(host, { judge: judge ? judge.id : null, mafia: setup.mafia, reveal: setup.reveal, day: setup.day, style: setup.style, turn: setup.turn, roles: setup.roles, kinds: setup.kinds, chat: false, voice: false });
   winEls.clear();
   $('wins').innerHTML = '';
   L = { room, judge, who: null, queue: [], covered: true, steps: null, voting: false, phaseId: null };
@@ -91,7 +92,8 @@ function onPhase() {
   L.steps = null;
   L.queue = [];
   sel = null;
-  until = r.phase === 'day' ? performance.now() + setup.day * 1000 : null;
+  L.picks = r.phase === 'vote' && r.classic && !r.final ? new Set() : null;
+  until = r.speaker ? performance.now() + (r.deadline - Date.now()) : r.phase === 'day' ? performance.now() + setup.day * 1000 : null;
   if (r.phase === 'reveal') { L.queue = seats().map((p) => p.id); nextTurn(); }
   if (r.phase === 'night') {
     if (L.judge) {
@@ -164,8 +166,12 @@ function localWords() {
     return JUDGE[s.k];
   }
   if (phase === 'day') { const q = S.silenced ? `${name(S.silenced)} ساكت اليوم، بس بصوّت.` : 'لما تخلصوا نقاش، ابدأوا التصويت.'; return ['احكوا. مين المافيا؟', q]; }
+  const crownNote = classic() && seats().some((p) => p.role === 'chief') ? ' إذا زعيم الصالحين كشف حاله، احسبوا صوته بثلاثة.' : '';
+  if (phase === 'talk' || phase === 'defend') return [phase === 'talk' ? `${name(S.speaker)} بحكي` : `${name(S.speaker)} بدافع عن حاله`, `الباقي ساكتين.${S.nextUp ? ` بعده ${name(S.nextUp)}.` : ''}${S.silenced ? ` ${name(S.silenced)} المافيا سكّتته.` : ''}`];
+  if (phase === 'vote' && L.picks) return ['على مين أكثر أصوات؟', `صوّتوا برفع الإيد. إذا تعادلوا، اختاروهم كلهم.${crownNote}`];
+  if (phase === 'vote' && S.final) return ['التصويت الأخير', `بس على: ${S.accused.map(name).join(' أو ')}.${crownNote}`];
   if (phase === 'vote') return ['مين بطلع من الحارة؟', 'صوّتوا برفع الإيد، واضغطوا على اللي أخذ أكثر أصوات.'];
-  if (phase === 'pull') return [`طلع ${name(S.report.out)}، ولد الصالحين`, 'اسألوه: مين شاكك إنه مافيا؟ اضغطوا على شباكه.'];
+  if (phase === 'pull') return [`${name(S.puller)} ولد الصالحين`, 'اسألوه: مين شاكك إنه مافيا؟ اضغطوا على شباكه.'];
   if (phase === 'verdict' && !S.report.out) return ['ما حدا طلع', 'الليل نازل كمان مرة.'];
   return null;
 }
@@ -194,6 +200,8 @@ function localActions() {
   }
   if (phase === 'dawn' || phase === 'verdict') return btn('localNext', 'كمّل', 'main');
   if (phase === 'day') return btn('localNext', 'ابدأوا التصويت', 'main');
+  if (phase === 'talk' || phase === 'defend') return btn('localNext', S.nextUp ? `خلص، دور ${esc(name(S.nextUp))}` : 'خلص', 'main');
+  if (phase === 'vote' && L.picks) return btn('localAccuse', L.picks.size ? `${L.picks.size > 1 ? 'يدافعوا' : 'بدافع'}: ${[...L.picks].map((x) => esc(name(x))).join(' و')}` : 'اختاروا شباك', 'main', L.picks.size ? '' : 'disabled') + btn('localNone', 'ما حدا أخذ أصوات');
   if (phase === 'vote') return btn('localVote', on ? `طلّعوا ${esc(on.name)}` : 'اختاروا شباك', 'main', on ? '' : 'disabled') + btn('localNoVote', 'ما حدا طلع أو تعادل');
   if (phase === 'pull') return btn('localPull', on ? `اسحبوا ${esc(on.name)}` : 'اختاروا شباك', 'red', on ? '' : 'disabled') + btn('localNext', 'ما بده يسحب حدا');
   if (phase === 'ended') return btn('localAgain', 'لعبة جديدة بنفس الأسماء', 'main');
@@ -248,7 +256,9 @@ Object.assign(doIt, {
   localStep() { L.step++; sel = null; refresh(); },
   localNext() { L.room.next(); },
   localVote() { sfx.play('ok'); const t = sel; const by = L.room.alive().find((p) => p.id !== t); L.room.votes.clear(); L.room.vote(by, t); L.room.next(); },
-  localPull() { L.room.pull(L.room.players.get(L.room.report.out), sel); },
+  localPull() { L.room.pull(L.room.players.get(L.room.puller), sel); },
+  localAccuse() { sfx.play('ok'); L.room.startDefence([...L.picks]); },
+  localNone() { L.room.votes.clear(); L.room.next(); },
   localNoVote() { L.room.votes.clear(); L.room.next(); },
   localAgain: localClose,
   localRoles() {
@@ -279,6 +289,13 @@ function guideHtml() {
     <li><b>أونلاين:</b> واحد بفتح غرفة وببعت الكود، وكل واحد بفوت من جهازه.</li>
     <li><b>جوال واحد:</b> بتكتبوا الأسماء وبتمرّروا الجوال. كل واحد بشوف شاشته لحاله.</li>
     <li><b>مع حكم:</b> الحكم ما بلعب. على جوال واحد، الموقع بقلّه مين يصحّي وشو يسأل. وأونلاين، صاحب الغرفة بعيّنه من خانة «مين الحكم».</li></ul></details>
+  <details><summary>الطريقة الكلاسيكية</summary><ol class="steps">
+    <li>كل لاعب بحكي بدوره، وبس هو بينسمع. المايكات والشات عند الباقي بتسكّروا لحالهم.</li>
+    <li>بتصوّتوا، واللي عليه أكثر أصوات بدافع عن حاله نص دقيقة. إذا تعادلوا، كلهم بدافعوا.</li>
+    <li>تصويت أخير عليهم بس. إذا ضل تعادل، ما حدا بطلع.</li>
+    <li><b>ولد الصالحين:</b> بسحب واحد معه سواء انقتل بالليل أو طلع بالتصويت.</li>
+    <li><b>زعيم الصالحين:</b> صوته عادي لحد ما يكشف حاله، وبعدها بثلاثة.</li>
+    <li><b>القناص:</b> إذا قتل واحد صالح، بموت معه.</li></ol></details>
   <details><summary>نصايح</summary><ul class="plain">
     <li>أول مرة؟ العبوا 6 أو 7، بالطبيب والشايب بس.</li>
     <li>إذا إنت الشايب، ما تكشف حالك من أول يوم.</li>

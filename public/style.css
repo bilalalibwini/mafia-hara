@@ -247,3 +247,6 @@ details > ul, details > ol { padding-bottom: 14px; }
 .looks button { border: 0; background: none; padding: 0; display: grid; place-items: center; } .looks .arch { width: 100%; max-width: 74px; }
 .looks [aria-pressed=true] .arch { border-color: var(--red); outline: 3px solid var(--red); } .looks :disabled { opacity: .3; }
 .mini { border: 0; background: none; padding: 4px; } .mini .arch { width: 40px; border-width: 2px; border-bottom-width: 3px; }
+.spk .arch { border-color: var(--lamp); outline: 4px solid var(--lamp); transform: scale(1.06); }
+[data-sky=day] .spk .arch { border-color: #1f5a50; outline-color: #1f5a50; }
+.spk .mo { display: none; } .spk .mt { display: inline; }
