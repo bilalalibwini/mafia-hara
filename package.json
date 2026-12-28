@@ -1,0 +1,23 @@
+{
+  "name": "mafia-hara",
+  "version": "1.0.0",
+  "private": true,
+  "description": "لعبة مافيا أونلاين بالعربي",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "test": "node --test",
+    "deploy": "wrangler deploy",
+    "dev:cloudflare": "wrangler dev"
+  },
+  "engines": {
+    "node": ">=22.9"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  },
+  "author": "Bilal Alibwini"
+}

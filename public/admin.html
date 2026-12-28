@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>إدارة الأكواد</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/admin.css">
+</head>
+<body data-sky="day">
+<main>
+  <h1>إدارة الأكواد</h1>
+  <p id="state" class="note"></p>
+  <form id="make">
+    <label>كلمة سر الإدارة<input id="pw" type="password" autocomplete="current-password" required></label>
+    <label>اسم الزبون (للتذكير بس)<input id="who" maxlength="40" autocomplete="off"></label>
+    <label>المدة<select id="days"><option value="7">أسبوع</option><option value="30" selected>30 يوم</option><option value="90">90 يوم</option><option value="365">سنة</option></select></label>
+    <p class="note">تأكد من تطبيق البنك إن المبلغ وصل قبل ما تطلّع الكود. صورة الحوالة لحالها ما بتكفي.</p>
+    <button class="btn main">طلّع كود</button>
+  </form>
+  <p id="err" class="bad" role="alert"></p>
+  <section id="out" hidden><p id="msg"></p><button class="btn main" id="copy">انسخ الرسالة للزبون</button></section>
+  <h2>الأكواد اللي طلّعتها من هالجهاز</h2>
+  <p class="note">القائمة محفوظة بهالمتصفح بس. لإيقاف كود، ضيف رقمه لـ REVOKED_CODES بإعدادات الاستضافة.</p>
+  <ul id="list" class="story"></ul>
+</main>
+<script src="/admin.js"></script>
+</body>
+</html>
