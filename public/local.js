@@ -224,11 +224,11 @@ Object.assign(doIt, {
   localDrop(b) { setup.names.splice(Number(b.dataset.i), 1); saveSetup(); },
   localJudge(b) { setup.judge = !!b.dataset.v; saveSetup(); },
   localStart: localBegin,
-  localOpen() { L.covered = false; sel = null; refresh(); },
+  localOpen() { sfx.play('flip'); L.covered = false; sel = null; refresh(); },
   localDone() { nextTurn(); refresh(); },
   localStep() { L.step++; sel = null; refresh(); },
   localNext() { L.room.next(); },
-  localVote() { const t = sel; const by = L.room.alive().find((p) => p.id !== t); L.room.votes.clear(); L.room.vote(by, t); L.room.next(); },
+  localVote() { sfx.play('ok'); const t = sel; const by = L.room.alive().find((p) => p.id !== t); L.room.votes.clear(); L.room.vote(by, t); L.room.next(); },
   localNoVote() { L.room.votes.clear(); L.room.next(); },
   localAgain: localClose,
   localRoles() {

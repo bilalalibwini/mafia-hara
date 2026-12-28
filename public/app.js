@@ -36,6 +36,8 @@ const IC = {
   off: icon('<path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4M4 3l16 18"/>'),
   phone: icon('<path d="M3 14c5-6 13-6 18 0l-2 3-4-2v-2.500a12 12 0 0 0-6 0V15l-4 2z"/>'),
   book: icon('<path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14"/>'),
+  loud: icon('<path d="M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11"/>'),
+  hush: icon('<path d="M4 9v6h4l5 4V5L8 9zM16 9l5 6M21 9l-5 6"/>'),
   chat: icon('<path d="M4 5h16v11H10l-5 4v-4H4z"/>'),
   card: icon('<path d="M6 3h12v18H6zM12 9l2 3-2 3-2-3z"/>'),
 };
@@ -99,6 +101,9 @@ const on = {
   },
   state(m) {
     const fresh = !S || S.phaseId !== m.phaseId;
+    const cast = (x) => x.players.filter((p) => p.voted).length;
+    if (!fresh && m.phase === 'vote' && cast(m) > cast(S)) sfx.play('vote');
+    if (!fresh && m.phase === 'lobby' && m.players.length > S.players.length) sfx.play('join');
     S = m;
     until = m.left === null ? null : performance.now() + m.left;
     if (fresh) { sel = hushing() ? null : m.me.target ?? null; if (m.phase === 'reveal' && $('dlg').open) $('dlg').close(); }
@@ -113,7 +118,7 @@ const on = {
   chat({ m }) {
     msgs.push(m);
     if (msgs.length > 250) msgs.shift();
-    if (!m.sys && m.from !== S?.me.id && !chatVisible()) { unread++; dock(); }
+    if (!m.sys && m.from !== S?.me.id && !chatVisible()) { unread++; dock(); sfx.play('chat'); }
     paintChat();
   },
   signal: (m) => voice.signal(m),
@@ -266,7 +271,7 @@ function windows() {
       el.className = 'win';
       el.dataset.do = 'pick';
       el.dataset.id = id;
-      el.innerHTML = '<span class="arch"><i class="who"></i><i class="sh a"></i><i class="sh b"></i></span><b class="tally"></b><span class="nm"></span><span class="tag"></span>';
+      el.innerHTML = '<span class="arch d3"><i class="gl"></i><i class="who"></i><i class="fr"></i><i class="fr"></i><i class="fr"></i><i class="sh a"></i><i class="sh b"></i><i class="sill"></i></span><b class="tally"></b><span class="nm"></span><span class="tag"></span>';
       winEls.set(id, el);
     }
     if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
@@ -484,10 +489,11 @@ $('say').onsubmit = (e) => {
 
 // ---------- الأزرار ----------
 const doIt = {
-  pick(b) { sel = sel === b.dataset.id ? null : b.dataset.id; render(); },
+  sound() { sfx.toggle(); paintSound(); },
+  pick(b) { if (S.phase !== 'night') sfx.play('tap'); sel = sel === b.dataset.id ? null : b.dataset.id; render(); },
   unpick() { sel = null; render(); },
   kick() { send({ t: 'kick', id: sel }); sel = null; },
-  start: () => send({ t: 'start' }),
+  start() { sfx.play('ok'); send({ t: 'start' }); },
   bot: () => send({ t: 'bot' }),
   next: () => send({ t: 'next' }),
   reset: () => send({ t: 'reset' }),
@@ -496,7 +502,7 @@ const doIt = {
   skip() { sel = null; send({ t: 'act', id: null }); render(); },
   hush() { send({ t: 'hush', id: sel }); sel = S.me.target; render(); },
   nohush() { send({ t: 'hush', id: null }); sel = S.me.target; render(); },
-  vote: () => send({ t: 'vote', id: sel }),
+  vote() { sfx.play('ok'); send({ t: 'vote', id: sel }); },
   novote() { sel = null; send({ t: 'vote', id: null }); render(); },
   async share() {
     const url = `${location.origin}/?r=${S.code}`;
@@ -532,7 +538,7 @@ $('extra').addEventListener('change', (e) => {
 });
 
 // البطاقة بتنكشف طول ما إصبعك عليها
-const hold = (v) => (e) => { const c = v ? e.target.closest?.('[data-hold]') : null; if (v && !c) return; document.querySelectorAll('[data-hold]').forEach((x) => x.classList.toggle('open', x === c)); };
+const hold = (v) => (e) => { const c = v ? e.target.closest?.('[data-hold]') : null; if (v && !c) return; document.querySelectorAll('[data-hold]').forEach((x) => { if (x.classList.contains('open') !== (x === c)) { x.classList.toggle('open', x === c); sfx.play('flip'); } }); };
 document.addEventListener('pointerdown', hold(true));
 for (const ev of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(ev, hold(false));
 document.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') hold(true)(e); });
@@ -550,21 +556,52 @@ function say(t) {
   speechSynthesis.speak(u);
 }
 function announce() {
+  sfx.phase(S);
+  swing();
   const h = $('head').textContent;
   const t = { reveal: 'كل واحد يشوف دوره.', night: 'الحارة نامت. سكّروا عيونكم واختاروا على مهل.', dawn: `طلع الصبح. ${h}.`, day: 'النقاش مفتوح.', vote: 'بلش التصويت.', verdict: `${h}.`, ended: `${h}.` }[S.phase];
-  if (t) say(t);
+  if (t) setTimeout(say, sfx.on ? 1300 : 0, t);
   if (navigator.vibrate && ['dawn', 'vote'].includes(S.phase)) navigator.vibrate(80);
 }
 
+let lastSec = 0;
 let toastT;
 function toast(t) { $('toast').textContent = t; $('toast').classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('show'), 4000); }
 setInterval(() => {
   const c = $('clock');
   if (!S || until === null) { c.textContent = ''; return; }
   const s = Math.max(0, Math.ceil((until - performance.now()) / 1000));
+  if (s !== lastSec && s > 0 && s <= 5 && ['day', 'vote', 'night'].includes(S.phase)) sfx.play('tick');
+  lastSec = s;
   c.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   c.classList.toggle('hurry', s <= 10);
 }, 200);
+
+// ---------- حركة العمارة ----------
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+function tilt(x, y) { // -1..1
+  const b = document.body.style;
+  b.setProperty('--ry', `${(-13 + x * 9).toFixed(1)}deg`);
+  b.setProperty('--rx', `${(-9 - y * 5).toFixed(1)}deg`);
+}
+document.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !calm.matches) tilt(e.clientX / innerWidth * 2 - 1, e.clientY / innerHeight * 2 - 1); });
+let level = null;
+window.addEventListener('deviceorientation', (e) => {
+  if (e.gamma === null || calm.matches) return;
+  level ??= { b: e.beta, g: e.gamma };
+  level.b += (e.beta - level.b) * 0.02; // بترجع للوسط شوي شوي
+  level.g += (e.gamma - level.g) * 0.02;
+  const c = (v) => Math.max(-1, Math.min(1, v / 18));
+  tilt(c(e.gamma - level.g), c(e.beta - level.b));
+});
+function swing() {
+  if (calm.matches || !$('block').animate) return;
+  const hit = (S.phase === 'dawn' && S.report.deaths.length) || (S.phase === 'verdict' && S.report.out);
+  $('house').animate(hit
+    ? [{ transform: 'none' }, { transform: 'translate(-6px, 3px)' }, { transform: 'translate(5px, -2px)' }, { transform: 'translate(-3px, 1px)' }, { transform: 'none' }]
+    : [{ transform: 'rotateY(26deg) scale(.94)' }, { transform: 'none' }], { duration: hit ? 380 : 1100, delay: hit ? (S.phase === 'dawn' ? 350 : 950) : 0, easing: 'cubic-bezier(.2,.8,.2,1)' });
+}
+const paintSound = () => { $('snd').innerHTML = sfx.on ? IC.loud : IC.hush; $('snd').setAttribute('aria-pressed', sfx.on); };
 
 document.querySelector('#bar .ico').innerHTML = IC.exit;
 document.querySelector('.chatTop .ico').innerHTML = IC.x;

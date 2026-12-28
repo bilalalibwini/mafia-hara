@@ -16,10 +16,12 @@
 
 <section id="home">
   <div class="street" aria-hidden="true">
-    <span class="arch"><i class="who" data-t="3"></i><i class="sh a"></i><i class="sh b"></i></span>
-    <span class="arch shut"><i class="sh a"></i><i class="sh b"></i></span>
-    <span class="arch"><i class="who" data-t="1"></i><i class="sh a"></i><i class="sh b"></i></span>
-    <span class="arch"><i class="who" data-t="0"></i><i class="sh a"></i><i class="sh b"></i></span>
+    <div class="row3">
+      <span class="arch d3"><i class="gl"></i><i class="who" data-t="3"></i><i class="fr"></i><i class="fr"></i><i class="fr"></i><i class="sh a"></i><i class="sh b"></i><i class="sill"></i></span>
+      <span class="arch d3 shut"><i class="gl"></i><i class="fr"></i><i class="fr"></i><i class="fr"></i><i class="sh a"></i><i class="sh b"></i><i class="sill"></i></span>
+      <span class="arch d3"><i class="gl"></i><i class="who" data-t="1"></i><i class="fr"></i><i class="fr"></i><i class="fr"></i><i class="sh a"></i><i class="sh b"></i><i class="sill"></i></span>
+      <span class="arch d3"><i class="gl"></i><i class="who" data-t="0"></i><i class="fr"></i><i class="fr"></i><i class="fr"></i><i class="sh a"></i><i class="sh b"></i><i class="sill"></i></span>
+    </div>
   </div>
   <h1>مافيا الحارة</h1>
   <p class="lead">في مافيا ساكنة بينكم. بالليل بتقتل، وبالنهار بتحلف إنها بريئة.</p>
@@ -48,10 +50,11 @@
     <button class="ico" data-do="exit" aria-label="اطلع من الغرفة"></button>
     <div id="phase"></div>
     <div id="clock" role="timer"></div>
+    <button class="ico" id="snd" data-do="sound" aria-label="المؤثرات الصوتية"></button>
   </header>
   <div id="stage">
     <div id="talk" aria-live="polite"><h2 id="head"></h2><p id="sub"></p><i class="orb" aria-hidden="true"></i></div>
-    <div id="house"><div id="wins"></div></div>
+    <div id="house"><div id="block"><i class="side"></i><i class="roof"></i><i class="tank"></i><i class="tank two2"></i><i class="ground"></i><i class="deco"></i><div id="wins"></div></div></div>
     <div id="acts"></div>
     <div id="extra"></div>
   </div>
@@ -69,6 +72,7 @@
 <script src="/voice.js"></script>
 <script src="/game.js"></script>
 <script src="/app.js"></script>
+<script src="/sfx.js"></script>
 <script src="/local.js"></script>
 </body>
 </html>
