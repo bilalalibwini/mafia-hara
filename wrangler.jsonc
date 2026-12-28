@@ -5,6 +5,7 @@
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat"],
   "keep_vars": true, // القيم اللي بتحطها من لوحة Cloudflare بتضل بعد كل نشر
+  "workers_dev": true, // رابط اللعبة العام على workers.dev
   "assets": { "directory": "./public" },
   "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "Hub" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hub"] }],
