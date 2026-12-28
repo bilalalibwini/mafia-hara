@@ -23,7 +23,7 @@ function room(n) {
   const ps = Array.from({ length: n }, (_, i) => r.add('ل' + i).player);
   return { r, ps };
 }
-const roles = (r, ps, list) => ps.forEach((p, i) => { p.role = list[i]; p.alive = true; p.bullet = list[i] === 'sniper'; p.shield = list[i] === 'stubborn'; });
+const roles = (r, ps, list) => ps.forEach((p, i) => { p.role = list[i]; p.sub = null; p.alive = true; p.bullet = list[i] === 'sniper'; p.shield = list[i] === 'stubborn'; });
 
 test('إضافات الغرفة بتشتغل بس لما صاحبها مفعّل الباقة', () => {
   const { r, ps } = room(8);

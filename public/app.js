@@ -96,6 +96,7 @@ const on = {
     document.body.dataset.screen = 'room';
     history.replaceState(null, '', '/?r=' + m.code);
     voice.rejoin();
+    if (Number.isInteger(disk.get('look'))) send({ t: 'look', n: disk.get('look') });
     if (plusSaved()) send({ t: 'plus', code: plusSaved().code });
     keepAwake();
   },
@@ -271,7 +272,7 @@ function windows() {
       el.className = 'win';
       el.dataset.do = 'pick';
       el.dataset.id = id;
-      el.innerHTML = '<span class="arch d3"><i class="gl"></i><i class="who"></i><i class="fr"></i><i class="fr"></i><i class="fr"></i><i class="sh a"></i><i class="sh b"></i><i class="sill"></i></span><b class="tally"></b><span class="nm"></span><span class="tag"></span>';
+      el.innerHTML = '<span class="arch"><i class="who"></i><i class="sh a"></i><i class="sh b"></i></span><b class="tally"></b><span class="nm"></span><span class="tag"></span>';
       winEls.set(id, el);
     }
     if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
@@ -280,11 +281,8 @@ function windows() {
     const cls = { shut: !p || !p.alive && p.role !== 'narrator', sel: p && sel === id && !el.disabled, off: p && !p.on && !p.bot, me: p && id === me.id, vc: p && p.voice };
     for (const k in cls) el.classList.toggle(k, !!cls[k]);
     if (!p) { el.children[2].textContent = ''; el.children[3].textContent = ''; el.setAttribute('aria-label', 'شباك فاضي'); return; }
-    el.style.setProperty('--t', Number(id.slice(1)) % 6);
-    const w = el.querySelector('.who');
-    w.dataset.t = Number(id.slice(1)) % 5;
-    w.classList.toggle('fig', !!p.fig);
-    set(w, FIGS[p.fig] ? figSvg(p.fig) : '');
+    set(el.querySelector('.who'), people.of(p));
+    el.classList.toggle('mum', S.silenced === id && p.alive && phase !== 'ended');
     let n = 0;
     if (phase === 'vote' || phase === 'verdict') n = S.players.filter((x) => x.voted && x.vote === id).length;
     if (phase === 'night') n = me.role === 'mafia' ? S.players.filter((x) => x.role === 'mafia' && x.acted && x.target === id).length : 0;
@@ -312,9 +310,9 @@ function actions() {
   const picked = sel && P(sel);
   const who = picked && (sel === me.id ? 'حالك' : esc(picked.name));
   if (phase === 'lobby') {
-    if (!isHost()) return btn('share', 'ابعت رابط الغرفة');
+    if (!isHost()) return btn('share', 'ابعت رابط الغرفة') + btn('looks', 'غيّر شخصيتك');
     if (picked) return btn('kick', `طلّع ${who} من الغرفة`, 'red') + btn('unpick', 'خليه');
-    return btn('start', 'ابدأ اللعبة', 'main', S.count < S.min ? 'disabled' : '') + btn('share', 'ابعت الرابط') + btn('bot', 'ضيف لاعب كمبيوتر');
+    return btn('start', 'ابدأ اللعبة', 'main', S.count < S.min ? 'disabled' : '') + btn('share', 'ابعت الرابط') + btn('bot', 'ضيف لاعب كمبيوتر') + btn('looks', 'غيّر شخصيتك');
   }
   if (phase === 'reveal' && me.role !== 'narrator') return card();
   if (phase === 'ended') return isHost() ? btn('reset', 'لعبة جديدة بنفس الغرفة', 'main') : '<p class="note">بنستنى صاحب الغرفة يفتح لعبة جديدة.</p>';
@@ -379,23 +377,18 @@ function lobby() {
 // ---------- الإضافات المدفوعة ----------
 const EXTRA = ['neighbor', 'mukhtar', 'stubborn'];
 const THEMES = { stone: 'حارة الحجر', yafa: 'يافا', nablus: 'نابلس', ramadan: 'ليالي رمضان' };
-const FIGS = {
-  kufiya: ['أبو كوفية', '<path class="w" d="M31 46c-3-24 6-34 19-34s22 10 19 34l5 22H26z"/><path class="ln" d="M36 24l8 8m0-14l12 14m4-10L48 36M34 38l8 8M66 38l-8 8M31 54l9 9M69 54l-9 9M42 58l8 8 8-8"/><circle class="k" cx="50" cy="38" r="11"/><path class="k" d="M34 20q16-9 32 0v6q-16-8-32 0z"/><path class="k" d="M16 100c0-24 14-33 34-33s34 9 34 33z"/>'],
-  thobe: ['أم التوب', '<path class="k" d="M28 66c-4-30 4-52 22-52s26 22 22 52z"/><path class="k" d="M14 100c2-26 16-36 36-36s34 10 36 36z"/><path class="r" d="M40 70h20v30H40z"/><path class="g" d="M50 72l6 6-6 6-6-6zM50 86l6 6-6 6-6-6z"/>'],
-  elder: ['الختيار', '<circle class="k" cx="46" cy="36" r="14"/><path class="k" d="M30 28q16-16 32 0l3 5H27z"/><path class="w" d="M37 42q9 6 18 0l-4 17q-5 5-10 0z"/><path class="k" d="M12 100c0-26 14-36 34-36s32 10 32 36z"/><path class="wd" d="M84 100V52q0-9-9-9"/>'],
-  cat: ['بسة الحارة', '<path class="k" d="M30 20l10 12h20l10-12 2 30q-3 16-22 16T28 50z"/><path class="k" d="M26 100c0-26 8-40 24-40s24 14 24 40zM74 96q16-4 12-26 12 28-10 34z"/><path class="g" d="M38 42l8 3-7 4zM62 42l-8 3 7 4z"/>'],
-  chef: ['الكنفاني', '<path class="w" d="M34 28c-12-4-6-20 6-16 4-10 18-10 21 0 12-4 17 12 5 16v10H34z"/><circle class="k" cx="50" cy="46" r="13"/><path class="k" d="M14 100c0-26 14-37 36-37s36 11 36 37z"/><path class="o" d="M30 84h40v10H30z"/><path class="g" d="M34 84h4v4h-4zM46 84h4v4h-4zM58 84h4v4h-4z"/>'],
-};
-const figSvg = (f) => `<svg viewBox="0 0 100 100" aria-hidden="true">${FIGS[f][1]}</svg>`;
+const FIGS = { kufiya: 'أبو كوفية', thobe: 'أم التوب', elder: 'الختيار', cat: 'بسة الحارة', chef: 'الكنفاني' };
+const figSvg = people.fig;
 let shop = { price: '10 شيكل', days: 30, open: false };
 fetch('/api/shop').then((r) => r.json()).then((s) => { shop = s; $('shopLink').hidden = !shop.open; render(); }).catch(() => {});
 const plusSaved = () => { const p = disk.get('plus'); return p && p.until > Date.now() ? p : null; };
 const day = (t) => new Date(t).toLocaleDateString('ar-PS-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
 
+const lookGrid = (cur, taken, act) => `<div class="looks">${Array.from({ length: people.count }, (_, n) => `<button data-do="${act}" data-n="${n}" aria-label="شخصية ${n + 1}${taken.has(n) ? '، مأخوذة' : ''}" aria-pressed="${n === cur}" ${taken.has(n) ? 'disabled' : ''}><span class="arch"><i class="who">${people.look(n)}</i></span></button>`).join('')}</div>`;
 function extras() {
   const mine = !!S.me.plus;
   const s = S.settings;
-  const figs = `<h3>شخصيتك بالشباك</h3><div class="figs">${[null, ...Object.keys(FIGS)].map((f) => `<button data-do="fig" data-fig="${f || ''}" aria-pressed="${S.me.fig === f}"><span class="arch">${f ? `<i class="who fig">${figSvg(f)}</i>` : '<i class="who" data-t="4"></i>'}</span>${f ? FIGS[f][0] : 'العادي'}</button>`).join('')}</div>`;
+  const figs = `<h3>شخصيات الإضافات</h3><div class="figs">${[null, ...Object.keys(FIGS)].map((f) => `<button data-do="fig" data-fig="${f || ''}" aria-pressed="${S.me.fig === f}"><span class="arch"><i class="who">${f ? figSvg(f) : people.look(P(S.me.id).look)}</i></span>${f ? FIGS[f] : 'العادي'}</button>`).join('')}</div>`;
   const theme = `<label class="row"><span>شكل العمارة</span>${opts('theme', Object.entries(THEMES))}</label>`;
   if (!mine && !shop.open) return ''; // النسخة المجانية: ما بنعرض إشي للبيع
   if (!mine) return `<div class="plusRow"><p><b>إضافات الحارة</b><br>أدوار جديدة، وعمارات يافا ونابلس ورمضان، وشخصيات للشباك.</p>${btn('shop', 'شوف الإضافات')}</div>`;
@@ -415,7 +408,7 @@ function shopHtml() {
   <ul class="perks">
     <li>${EXTRA.map(roleIcon).join('')}<span><b>3 أدوار جديدة</b> الجارة والمختار والعنيد. كل اللي بغرفتك بلعبوا فيها.</span></li>
     <li><span class="sw3"><i class="yafa"></i><i class="nablus"></i><i class="ramadan"></i></span><span><b>3 عمارات</b> يافا ونابلس وليالي رمضان.</span></li>
-    <li><span class="minis">${['kufiya', 'thobe', 'cat'].map((f) => `<i class="who fig">${figSvg(f)}</i>`).join('')}</span><span><b>5 شخصيات للشباك</b> أبو كوفية وأم التوب والختيار وبسة الحارة والكنفاني.</span></li>
+    <li><span class="minis">${['kufiya', 'thobe', 'cat'].map((f) => `<i class="who">${figSvg(f)}</i>`).join('')}</span><span><b>5 شخصيات للشباك</b> أبو كوفية وأم التوب والختيار وبسة الحارة والكنفاني.</span></li>
   </ul>
   ${p ? `<p class="note ok">الباقة مفعّلة عندك لحد ${day(p.until)}.</p>` : `<p class="price"><b>${esc(shop.price)}</b> لـ ${shop.days} يوم، بدون تجديد تلقائي</p>${buy}`}
   <form id="redeem"><label for="pcode">${p ? 'معك كود جديد؟' : 'كود التفعيل'}</label><div><input id="pcode" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="HARA-…"><button class="btn main">فعّل</button></div><p id="perr" class="bad" role="alert"></p></form>
@@ -514,6 +507,11 @@ const doIt = {
   close: () => $('dlg').close(),
   guide() { dialog(guideHtml()); $('dlg').scrollTop = 0; },
   shop() { dialog(shopHtml()); $('dlg').scrollTop = 0; },
+  looks() {
+    const taken = new Set(S.players.filter((p) => p.id !== S.me.id).map((p) => p.look));
+    dialog(`<h3>اختار شخصيتك</h3>${lookGrid(P(S.me.id).look, taken, 'look')}${btn('close', 'سكّر')}`);
+  },
+  look(b) { const n = Number(b.dataset.n); disk.set('look', n); send({ t: 'look', n }); $('dlg').close(); },
   fig(b) { disk.set('fig', b.dataset.fig); send({ t: 'fig', id: b.dataset.fig }); },
   async copyPay() { try { await navigator.clipboard.writeText(shop.payTo); toast('انتسخ الرقم.'); } catch { toast(shop.payTo); } },
   exit() { if (L) return localExit(); dialog(`<h3>بدك تطلع من الغرفة؟</h3><p>${S.phase === 'lobby' || S.phase === 'ended' || S.me.role === 'narrator' || !S.me.alive ? 'بتقدر ترجع بالكود لما تكون الغرفة بالانتظار.' : 'إذا طلعت هلأ، شخصيتك بتموت وما بتقدر ترجع لهالجولة.'}</p>${btn('leave', 'اطلع', 'red')}${btn('close', 'ضل')}`); },
@@ -557,7 +555,6 @@ function say(t) {
 }
 function announce() {
   sfx.phase(S);
-  swing();
   const h = $('head').textContent;
   const t = { reveal: 'كل واحد يشوف دوره.', night: 'الحارة نامت. سكّروا عيونكم واختاروا على مهل.', dawn: `طلع الصبح. ${h}.`, day: 'النقاش مفتوح.', vote: 'بلش التصويت.', verdict: `${h}.`, ended: `${h}.` }[S.phase];
   if (t) setTimeout(say, sfx.on ? 1300 : 0, t);
@@ -577,30 +574,6 @@ setInterval(() => {
   c.classList.toggle('hurry', s <= 10);
 }, 200);
 
-// ---------- حركة العمارة ----------
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
-function tilt(x, y) { // -1..1
-  const b = document.body.style;
-  b.setProperty('--ry', `${(-13 + x * 9).toFixed(1)}deg`);
-  b.setProperty('--rx', `${(-9 - y * 5).toFixed(1)}deg`);
-}
-document.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !calm.matches) tilt(e.clientX / innerWidth * 2 - 1, e.clientY / innerHeight * 2 - 1); });
-let level = null;
-window.addEventListener('deviceorientation', (e) => {
-  if (e.gamma === null || calm.matches) return;
-  level ??= { b: e.beta, g: e.gamma };
-  level.b += (e.beta - level.b) * 0.02; // بترجع للوسط شوي شوي
-  level.g += (e.gamma - level.g) * 0.02;
-  const c = (v) => Math.max(-1, Math.min(1, v / 18));
-  tilt(c(e.gamma - level.g), c(e.beta - level.b));
-});
-function swing() {
-  if (calm.matches || !$('block').animate) return;
-  const hit = (S.phase === 'dawn' && S.report.deaths.length) || (S.phase === 'verdict' && S.report.out);
-  $('house').animate(hit
-    ? [{ transform: 'none' }, { transform: 'translate(-6px, 3px)' }, { transform: 'translate(5px, -2px)' }, { transform: 'translate(-3px, 1px)' }, { transform: 'none' }]
-    : [{ transform: 'rotateY(26deg) scale(.94)' }, { transform: 'none' }], { duration: hit ? 380 : 1100, delay: hit ? (S.phase === 'dawn' ? 350 : 950) : 0, easing: 'cubic-bezier(.2,.8,.2,1)' });
-}
 const paintSound = () => { $('snd').innerHTML = sfx.on ? IC.loud : IC.hush; $('snd').setAttribute('aria-pressed', sfx.on); };
 
 document.querySelector('#bar .ico').innerHTML = IC.exit;
@@ -615,3 +588,4 @@ if (old && (!wanted || wanted === old.code)) {
   $('back').onclick = () => { session = old; send({ t: 'resume', ...old }); $('back').hidden = true; };
 }
 connect();
+document.querySelectorAll('[data-look]').forEach((w) => { w.innerHTML = people.look(Number(w.dataset.look)); });

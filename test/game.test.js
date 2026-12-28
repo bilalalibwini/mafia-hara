@@ -8,7 +8,7 @@ function make(roles, opt = {}) {
   const ps = roles.map((_, i) => r.add('لاعب' + i).player);
   Object.assign(r.settings, opt);
   r.start(ps[0]);
-  ps.forEach((p, i) => { p.role = roles[i]; p.bullet = roles[i] === 'sniper'; p.alive = roles[i] !== 'narrator'; });
+  ps.forEach((p, i) => { p.role = roles[i]; p.sub = null; p.bullet = roles[i] === 'sniper'; p.alive = roles[i] !== 'narrator'; });
   r.auto = !roles.includes('narrator');
   r.next();
   return { r, ps };

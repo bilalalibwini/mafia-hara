@@ -24,6 +24,17 @@ const GAME_DROP_MS = 5 * 60_000;    // لاعب فصل بنص اللعبة
 const HOST_DROP_MS = 60_000;        // صاحب الغرفة أو الحكم فصل
 const BOT_NAMES = ['أبو العبد', 'أم خليل', 'سمسم', 'أبو صطيف', 'زعتر', 'أم فادي', 'فلفل', 'أبو شنب', 'ست الحسن', 'كركم', 'أبو زريق', 'نعنع', 'أم السعد', 'بندق', 'حلاوة'];
 
+// شكل مبدئي حسب الاسم، واللاعب بقدر يغيّره: 0-7 شباب، 8-15 بنات
+const LOOKS = 16;
+const HE = /^(حمزة|حمزه|أسامة|اسامة|أسامه|طلحة|عبيدة|قتيبة|عروة|معاوية|خليفة|حذيفة|رضا|زكريا|موسى|عيسى|مصطفى|يحيى)$/;
+const SHE = /^(أم|ام|ست|خالتو|عمتو|تيتا)(\s|$)|^(مريم|زينب|هند|سعاد|نور|شهد|رهف|ريم|رنيم|مرام|أحلام|احلام|ابتسام|وعد|جنان|حنين|ياسمين|نرمين|شيرين|سوسن|سجود|تسنيم|ريماس|لين|ميس|هديل|أسيل|اسيل|رغد)$|(ة|ه|ا|اء|ى)$/;
+function guessLook(name, used) {
+  const she = !HE.test(name) && !/^(أبو|ابو|عبد)/.test(name) && SHE.test(name);
+  const free = Array.from({ length: LOOKS }, (_, i) => i).filter((i) => !used.has(i));
+  const mine = free.filter((i) => (i >= 8) === she);
+  return mine.length ? pick(mine) : free.length ? pick(free) : randomInt(LOOKS);
+}
+
 const pick = (a) => a[randomInt(a.length)];
 function shuffle(a) {
   for (let i = a.length - 1; i > 0; i--) {
@@ -102,6 +113,7 @@ class Room {
       id: 'p' + this.nextId++, token: newToken(), name, bot,
       connected: true, alive: true, left: false, role: null, voice: 0,
       bullet: false, lastSaved: null, notes: [], dropTimer: null, sub: null, lastHush: null, shield: false, plus: 0, fig: null,
+      look: guessLook(name, new Set([...this.players.values()].map((x) => x.look))),
     };
     this.players.set(p.id, p);
     if (!this.hostId && !bot) this.hostId = p.id;
@@ -193,6 +205,14 @@ class Room {
   }
 
   hasPlus(p) { return !!p && p.plus > Date.now(); }
+
+  setLook(p, n) {
+    if (this.playing() || !Number.isInteger(n) || n < 0 || n >= LOOKS) return;
+    if ([...this.players.values()].some((x) => x !== p && x.look === n)) return;
+    p.look = n;
+    p.fig = null;
+    this.onUpdate();
+  }
 
   setFigure(p, fig) {
     if (this.playing()) return;
@@ -589,7 +609,7 @@ class Room {
       players: [...this.players.values()].map((p) => {
         const mate = me.role === 'mafia' && p.role === 'mafia';
         const seen = p === me || all || mate || p.role === 'narrator' || (this.playing() && this.settings.reveal && !p.alive);
-        const o = { id: p.id, name: p.name, bot: p.bot, on: p.connected, alive: p.alive, left: p.left, voice: p.voice, fig: p.fig, role: seen ? p.role : null, sub: seen ? p.sub : null };
+        const o = { id: p.id, name: p.name, bot: p.bot, on: p.connected, alive: p.alive, left: p.left, voice: p.voice, fig: p.fig, look: p.look, role: seen ? p.role : null, sub: seen ? p.sub : null };
         if (night && this.actions.has(p.id) && (me.role === 'narrator' || (mate && me.alive))) { o.acted = true; o.target = this.actions.get(p.id); }
         if (night && me.role === 'narrator' && p.sub === 'silencer' && this.hushPick) o.hush = this.hushPick;
         if (showVotes && this.votes.has(p.id)) { o.voted = true; o.vote = this.votes.get(p.id); }
@@ -614,7 +634,7 @@ function cleanName(s) {
   return String(s || '').replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 16);
 }
 
-const Engine = { Room, FIGURES, mafiaKinds, composition, MIN_PLAYERS, MAX_PLAYERS };
+const Engine = { Room, FIGURES, mafiaKinds, composition, MIN_PLAYERS, MAX_PLAYERS, guessLook };
 if (typeof module !== 'undefined') module.exports = Engine;
 else globalThis.Engine = Engine;
 })();

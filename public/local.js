@@ -1,10 +1,13 @@
 'use strict';
 // ---------- الجوال الواحد ----------
 // نفس محرك القواعد بشتغل جوّا المتصفح، والشاشة بتعرض للي ماسك الجوال بس اللي إله حق يشوفه
-const setup = { names: [], judge: false, mafia: 0, reveal: true, day: 180, roles: { doctor: true, detective: true, sniper: true, jester: true }, kinds: { sheikh: true, silencer: true, extra: false }, ...(disk.get('local') || {}) };
+const setup = { names: [], looks: {}, judge: false, mafia: 0, reveal: true, day: 180, roles: { doctor: true, detective: true, sniper: true, jester: true }, kinds: { sheikh: true, silencer: true, extra: false }, ...(disk.get('local') || {}) };
 const WATCHER = { id: 'none', role: null, sub: null, alive: false, notes: [], voice: 0, plus: 0, fig: null };
 const cur = () => L.room.players.get(L.who);
 
+let editing = null;
+const usedLooks = (but) => new Set(setup.names.filter((x) => x !== but).map((x) => setup.looks[x]));
+for (const x of setup.names) if (!Number.isInteger(setup.looks[x])) setup.looks[x] = Engine.guessLook(x, usedLooks(x));
 function screen(n) { document.body.dataset.screen = n; }
 
 function paintSetup() {
@@ -17,7 +20,7 @@ function paintSetup() {
   set($('setup'), `<div class="top"><h2>جوال واحد</h2><button class="ico" data-do="localBack" aria-label="رجوع">${IC.x}</button></div>
   <p class="note">اكتبوا أسماء اللاعبين حسب قعدتكم، عشان الجوال يلف بالدور.</p>
   <form id="addName"><input id="lname" maxlength="16" placeholder="اسم اللاعب" aria-label="اسم اللاعب" autocomplete="off" enterkeyhint="next"><button class="btn main">ضيف</button></form>
-  <ol class="names">${setup.names.map((x, i) => `<li><span>${esc(x)}</span><button class="ico" data-do="localDrop" data-i="${i}" aria-label="شيل ${esc(x)}">${IC.x}</button></li>`).join('')}</ol>
+  <ol class="names">${setup.names.map((x, i) => `<li><button class="mini" data-do="localLooks" data-i="${i}" aria-label="غيّر شخصية ${esc(x)}"><span class="arch"><i class="who">${people.look(setup.looks[x])}</i></span></button><span>${esc(x)}</span><button class="ico" data-do="localDrop" data-i="${i}" aria-label="شيل ${esc(x)}">${IC.x}</button></li>`).join('')}</ol>
   <div class="two" role="group" aria-label="مين بدير اللعبة">
     <button class="btn" data-do="localJudge" data-v="" aria-pressed="${!setup.judge}"><b>بدون حكم</b><span>الكل بلعب، وبتمرّروا الجوال</span></button>
     <button class="btn" data-do="localJudge" data-v="1" aria-pressed="${setup.judge}"><b>معنا حكم</b><span>بمسك الجوال وما بلعب</span></button>
@@ -45,6 +48,7 @@ document.addEventListener('submit', (e) => {
   if (setup.names.includes(n)) return toast('هالاسم مكتوب. زيد عليه حرف أو لقب.');
   if (setup.names.length >= Engine.MAX_PLAYERS) return toast(`أكثر عدد ${Engine.MAX_PLAYERS} لاعب.`);
   setup.names.push(n);
+  setup.looks[n] = Engine.guessLook(n, usedLooks());
   saveSetup();
   $('lname').focus();
 });
@@ -64,7 +68,7 @@ function localBegin() {
   room.local = true;
   let judge = null;
   if (setup.judge) judge = room.add('الحكم').player;
-  for (const n of setup.names) { const r = room.add(n); if (r.error) return toast(`${n}: ${r.error}`); }
+  for (const n of setup.names) { const r = room.add(n); if (r.error) return toast(`${n}: ${r.error}`); if (Number.isInteger(setup.looks[n])) r.player.look = setup.looks[n]; }
   const host = [...room.players.values()][0];
   room.configure(host, { judge: judge ? judge.id : null, mafia: setup.mafia, reveal: setup.reveal, day: setup.day, roles: setup.roles, kinds: setup.kinds, chat: false, voice: false });
   winEls.clear();
@@ -221,7 +225,9 @@ function localExit() { dialog(`<h3>بدكم توقفوا اللعبة؟</h3><p>�
 Object.assign(doIt, {
   localSetup() { paintSetup(); screen('setup'); $('setup').scrollTop = 0; },
   localBack: () => screen('home'),
-  localDrop(b) { setup.names.splice(Number(b.dataset.i), 1); saveSetup(); },
+  localDrop(b) { const [n] = setup.names.splice(Number(b.dataset.i), 1); delete setup.looks[n]; saveSetup(); },
+  localLooks(b) { editing = setup.names[Number(b.dataset.i)]; dialog(`<h3>شخصية ${esc(editing)}</h3>${lookGrid(setup.looks[editing], usedLooks(editing), 'localLook')}${btn('close', 'سكّر')}`); },
+  localLook(b) { setup.looks[editing] = Number(b.dataset.n); $('dlg').close(); saveSetup(); },
   localJudge(b) { setup.judge = !!b.dataset.v; saveSetup(); },
   localStart: localBegin,
   localOpen() { sfx.play('flip'); L.covered = false; sel = null; refresh(); },
