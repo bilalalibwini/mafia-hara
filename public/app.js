@@ -21,7 +21,13 @@ const ROLES = {
   stubborn: { n: 'العنيد', d: 'أول مرة بحاولوا يقتلوك بالليل، بتنجو. بعدها إنت زي أي مواطن.', i: '<path d="M24 5l16 6v12c0 10-7 17-16 20C15 40 8 33 8 23V11z"/>' },
   narrator: { n: 'الراوي', d: 'بتشوف كل الأدوار وبتنقل اللعبة من مرحلة لمرحلة.', i: '<path d="M33 7a18 18 0 1 0 9 26A15 15 0 0 1 33 7z"/>' },
 };
-const roleIcon = (r) => `<svg class="ri" viewBox="0 0 48 48" aria-hidden="true">${ROLES[r].i}</svg>`;
+const KINDS = {
+  sheikh: { n: 'شيخ المافيا', d: 'إنت كبيرهم. إذا الشايب سأل عنك، بيطلعله إنك مش مافيا.', i: '<path d="M10 24c0-20 28-20 28 0v8H10z"/><path d="M8 18q16-9 32 0M8 23q16-9 32 0M17 34q7 12 14 0"/>' },
+  silencer: { n: 'مافيا التسكيت', d: 'كل ليلة بتقتل مع شركائك، وفوقها بتسكّت واحد: ما بقدر يحكي ولا يكتب كل النهار.', i: '<path d="M8 10h32v22H22l-9 8v-8H8zM16 15l16 12M32 15L16 27"/>' },
+  extra: { n: 'مافيا إكسترا', d: 'إنت مافيا زيادة عن العدد العادي. ما إلك قدرة خاصة، بس صوتك مع العصابة.', i: '<path d="M2 32h30M8 31l3-14c4 3 9 3 14 0l3 14M39 12v14M32 19h14"/>' },
+};
+const info = (p) => KINDS[p.sub] || ROLES[p.role];
+const roleIcon = (r) => `<svg class="ri" viewBox="0 0 48 48" aria-hidden="true">${(KINDS[r] || ROLES[r]).i}</svg>`;
 const icon = (d) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const IC = {
   x: icon('<path d="M6 6l12 12M18 6L6 18"/>'),
@@ -92,7 +98,7 @@ const on = {
     const fresh = !S || S.phaseId !== m.phaseId;
     S = m;
     until = m.left === null ? null : performance.now() + m.left;
-    if (fresh) { sel = m.me.target ?? null; if (m.phase === 'reveal' && $('dlg').open) $('dlg').close(); }
+    if (fresh) { sel = hushing() ? null : m.me.target ?? null; if (m.phase === 'reveal' && $('dlg').open) $('dlg').close(); }
     if (sel && !m.players.some((p) => p.id === sel && p.alive)) sel = null;
     if (!m.settings.voice && voice.on) voice.leave(false);
     voice.sync(m);
@@ -154,6 +160,7 @@ $('create').onclick = () => { const name = myName(); if (name) request({ t: 'cre
 // ---------- الرسم ----------
 const P = (id) => S.players.find((p) => p.id === id);
 const name = (id) => P(id)?.name ?? 'لاعب طلع';
+const hushing = () => S.phase === 'night' && S.me.alive && S.me.sub === 'silencer' && S.me.acted && !S.me.hushDone;
 const isHost = () => S.me.id === S.hostId;
 const set = (el, html) => { if (el._h !== html) { el._h = html; el.innerHTML = html; } };
 const btn = (what, text, cls = '', attr = '') => `<button class="btn ${cls}" data-do="${what}" ${attr}>${text}</button>`;
@@ -178,7 +185,7 @@ function render() {
   const ch = me.channel;
   $('chatName').textContent = { all: 'شات الكل', mafia: 'شات المافيا', dead: 'شات الأموات' }[ch] || 'الشات';
   $('text').disabled = !ch;
-  $('text').placeholder = ch ? 'اكتب رسالة' : phase === 'night' ? 'الشات مسكّر بالليل' : 'الشات مسكّر هلأ';
+  $('text').placeholder = ch ? 'اكتب رسالة' : S.silenced === me.id ? 'المافيا سكّتتك اليوم' : phase === 'night' ? 'الشات مسكّر بالليل' : 'الشات مسكّر هلأ';
   $('say').querySelector('button').disabled = !ch;
   document.body.classList.toggle('chatOff', !S.settings.chat && (!ch || ch === 'all'));
 }
@@ -194,6 +201,7 @@ function words() {
   if (phase === 'night') {
     if (nar) return ['الحارة نايمة', 'هون بتشوف اختياراتهم أول بأول.'];
     if (!me.alive) return ['الحارة نايمة', 'إنت ميت. احكي مع الأموات بالشات.'];
+    if (hushing()) return ['مين بدك تسكّت؟', `بكرا ما بقدر يحكي ولا يكتب، بس بقدر يصوّت.${me.lastHush && P(me.lastHush)?.alive ? ` ${name(me.lastHush)} كان ساكت اليوم، فما بزبط.` : ''}`];
     if (idle(me)) return ['مين شاكك فيه؟', 'اختيارك ما بأثر على إشي. الكل بختار حدا عشان ما ينكشف مين صاحي.'];
     return {
       mafia: ['مين الضحية؟', S.players.filter((p) => p.role === 'mafia' && p.alive).length > 1 ? 'اتفقوا على نفس الشخص. الشات هلأ بينكم وبس.' : 'إنت المافيا الوحيد اللي ضل.'],
@@ -203,17 +211,20 @@ function words() {
       sniper: ['بدك تطخ حدا؟', 'معك رصاصة وحدة للعبة كلها.'],
     }[me.role];
   }
-  const was = (id) => { const r = P(id)?.role; return r && S.settings.reveal ? ` (${ROLES[r].n})` : ''; };
+  const was = (id) => { const p = P(id); return p?.role && S.settings.reveal ? ` (${info(p).n})` : ''; };
+  const roleOf = (id) => (P(id)?.role ? info(P(id)).n : 'مخفي');
+  const q = !S.silenced ? '' : S.silenced === me.id ? ' المافيا سكّتتك اليوم، بس بتقدر تصوّت.' : ` المافيا سكّتت ${name(S.silenced)} اليوم.`;
   if (phase === 'dawn') {
     const d = report.deaths;
-    if (!d.length) return ['ما حدا مات الليلة', report.saved ? 'في حدا انضرب، بس نجا.' : 'الليلة مرّت هادية.'];
-    return [d.length === 1 ? `مات ${name(d[0])}` : `مات ${d.map(name).join(' و')}`, !S.settings.reveal ? 'الأدوار بتضل سر لآخر اللعبة.' : d.length === 1 ? `كان دوره: ${ROLES[P(d[0])?.role]?.n ?? 'مخفي'}` : d.map((id) => name(id) + was(id)).join('، ')];
+    if (!d.length) return ['ما حدا مات الليلة', (report.saved ? 'في حدا انضرب، بس نجا.' : 'الليلة مرّت هادية.') + q];
+    return [d.length === 1 ? `مات ${name(d[0])}` : `مات ${d.map(name).join(' و')}`, (!S.settings.reveal ? 'الأدوار بتضل سر لآخر اللعبة.' : d.length === 1 ? `كان دوره: ${roleOf(d[0])}.` : d.map((id) => name(id) + was(id)).join('، ') + '.') + q];
   }
+  if (phase === 'day' && q) return ['احكوا. مين المافيا؟', q.trim()];
   if (phase === 'day') return ['احكوا. مين المافيا؟', !me.alive && !nar ? 'إنت ميت. بتسمع وبتشوف، بس ما بتأثر.' : S.auto ? 'إذا أغلبكم جاهز، بنبلش التصويت قبل ما يخلص الوقت.' : nar ? 'انقل عالتصويت لما يخلص النقاش.' : 'الراوي بقرر متى يبلش التصويت.'];
   if (phase === 'vote') return ['مين بطلع من الحارة؟', me.alive ? 'التصويت مكشوف للكل. التعادل يعني ما حدا بطلع.' : 'الأحياء بصوّتوا هلأ.'];
   if (phase === 'verdict') {
     const two = report.heavy ? ' صوت المختار انحسب بصوتين.' : '';
-    if (report.out) return [`طلع ${name(report.out)}`, (S.settings.reveal ? `كان دوره: ${ROLES[P(report.out)?.role]?.n ?? 'مخفي'}` : 'دوره بضل سر لآخر اللعبة.') + two];
+    if (report.out) return [`طلع ${name(report.out)}`, (S.settings.reveal ? `كان دوره: ${roleOf(report.out)}.` : 'دوره بضل سر لآخر اللعبة.') + two];
     return ['ما حدا طلع', (report.tie ? 'الأصوات تعادلت.' : 'أغلبكم اختار ما يطلّع حدا.') + two];
   }
   if (phase === 'ended') return { town: ['ربحت البلد', 'ما ضل ولا مافيا بالحارة.'], mafia: ['ربحت المافيا', 'صار عددهم قد الباقيين، والحارة صارت إلهم.'], jester: ['ربح المهرج', 'هاد اللي كان بده إياه من الأول.'] }[winner];
@@ -227,6 +238,7 @@ const canPick = (p) => {
   if (!me.alive || !p.alive) return false;
   if (phase === 'vote') return p.id !== me.id;
   if (phase !== 'night') return false;
+  if (hushing()) return p.role !== 'mafia' && p.id !== me.lastHush;
   if (me.role === 'detective' && me.target) return false;
   if (me.role === 'doctor') return p.id !== me.lastSaved;
   return p.id !== me.id && !(me.role === 'mafia' && p.role === 'mafia');
@@ -266,17 +278,18 @@ function windows() {
     if (phase === 'night') n = me.role === 'mafia' ? S.players.filter((x) => x.role === 'mafia' && x.acted && x.target === id).length : 0;
     el.children[1].textContent = n || '';
     el.children[2].textContent = p.name;
-    const tag = p.left ? 'غادر' : p.role && (id !== me.id || phase === 'ended') ? ROLES[p.role].n : id === me.id ? 'إنت' : !p.on && !p.bot ? 'فصل' : phase === 'lobby' ? (id === S.hostId ? 'صاحب الغرفة' : p.bot ? 'كمبيوتر' : '') : p.voted && phase === 'vote' ? 'صوّت' : p.alive ? '' : 'مات';
+    const mum = S.silenced === id && p.alive && phase !== 'ended';
+    const tag = p.left ? 'غادر' : mum ? (id === me.id ? 'إنت، ساكت' : 'ساكت اليوم') : p.role && (id !== me.id || phase === 'ended') ? info(p).n : id === me.id ? 'إنت' : !p.on && !p.bot ? 'فصل' : phase === 'lobby' ? (id === S.hostId ? 'صاحب الغرفة' : p.bot ? 'كمبيوتر' : '') : p.voted && phase === 'vote' ? 'صوّت' : p.alive ? '' : 'مات';
     el.children[3].textContent = tag;
-    el.children[3].classList.toggle('bad', p.role === 'mafia' && tag === ROLES.mafia.n);
+    el.children[3].classList.toggle('bad', p.role === 'mafia' && tag === info(p).n);
     el.setAttribute('aria-label', [p.name, tag, n && n + ' أصوات'].filter(Boolean).join('، '));
     el.setAttribute('aria-pressed', !!cls.sel);
   });
 }
 
 const said = (n) => ('out' in n ? (n.out ? 'طلع من بيته' : 'ضل ببيته') : n.mafia ? 'مافيا' : 'مش مافيا');
-const card = () => `<button class="card" data-hold><span class="back">${IC.card}<b>اضغط مطوّل</b></span><span class="front ${S.me.role}">${roleIcon(S.me.role)}<b>${ROLES[S.me.role].n}</b><span>${ROLES[S.me.role].d}</span>${mates()}${notes()}</span></button>`;
-const mates = () => { const m = S.me.role === 'mafia' ? S.players.filter((p) => p.role === 'mafia' && p.id !== S.me.id) : []; return m.length ? `<span>شركاؤك: ${m.map((p) => esc(p.name)).join('، ')}</span>` : ''; };
+const card = () => `<button class="card" data-hold><span class="back">${IC.card}<b>اضغط مطوّل</b></span><span class="front ${S.me.role}">${roleIcon(S.me.sub || S.me.role)}<b>${info(S.me).n}</b><span>${info(S.me).d}</span>${mates()}${notes()}</span></button>`;
+const mates = () => { const m = S.me.role === 'mafia' ? S.players.filter((p) => p.role === 'mafia' && p.id !== S.me.id) : []; return m.length ? `<span>شركاؤك: ${m.map((p) => esc(p.name) + (p.sub ? ` (${info(p).n})` : '')).join('، ')}</span>` : ''; };
 const notes = () => (S.me.notes.length ? `<span>${S.me.notes.map((n) => `${esc(name(n.id))}: ${said(n)}`).join('<br>')}</span>` : '');
 
 function actions() {
@@ -302,10 +315,11 @@ function actions() {
   if (phase === 'night') {
     const last = me.role === 'detective' && me.notes.find((n) => n.round === S.round);
     if (last) return `<p class="note big ${last.mafia ? 'bad' : ''}">${esc(name(last.id))} ${last.mafia ? 'مافيا!' : 'مش مافيا'}</p>`;
+    if (hushing()) return btn('hush', picked ? `سكّت ${who}` : 'اختار شباك', 'main', picked ? '' : 'disabled') + btn('nohush', 'ما بدي أسكّت حدا');
     const verb = idle(me) ? 'شاكك بـ' : { mafia: 'اقتل', doctor: 'احمي', detective: 'اسأل عن', sniper: 'طخ', neighbor: 'راقبي' }[me.role];
     const sp = idle(me) ? '' : ' ';
     const skip = me.role === 'sniper' && me.bullet ? 'وفّر الرصاصة' : 'ما بدي أختار';
-    if (me.acted && sel === me.target) return `<p class="note">${me.target ? `اخترت ${who}.` : 'تخطّيت الليلة.'} بتقدر تغيّر رأيك لحد ما يطلع الصبح.</p>`;
+    if (me.acted && sel === me.target) return `<p class="note">${me.target ? `اخترت ${who}.` : 'تخطّيت الليلة.'}${me.hush ? ` ورح يسكت ${esc(name(me.hush))}.` : ''} بتقدر تغيّر رأيك لحد ما يطلع الصبح.</p>`;
     return btn('act', picked ? `${verb}${sp}${who}` : 'اختار شباك', 'main', picked ? '' : 'disabled') + btn('skip', skip);
   }
   if (phase === 'day') {
@@ -325,12 +339,14 @@ const check = (key, text, val) => `<label class="row"><span>${text}</span><input
 function lobby() {
   const s = S.settings;
   const secs = (a) => a.map((v) => [v, v < 60 ? `${v} ثانية` : v === 60 ? 'دقيقة' : v === 120 ? 'دقيقتين' : v % 60 ? `${Math.floor(v / 60)} دقيقة ونص` : `${v / 60} دقايق`]);
-  const comp = Object.entries(S.comp).filter(([, k]) => k).map(([r, k]) => `<li class="${r}">${roleIcon(r)}<span>${ROLES[r].n}${k > 1 ? ` × ${k}` : ''}</span></li>`).join('');
+  const comp = [...S.kinds.map((k) => [k, 1]), ...Object.entries(S.comp).map(([r, k]) => [r, r === 'mafia' ? k - S.kinds.length : k])].filter(([, k]) => k).map(([r, k]) => `<li class="${KINDS[r] ? 'mafia' : r}">${roleIcon(r)}<span>${(KINDS[r] || ROLES[r]).n}${k > 1 ? ` × ${k}` : ''}</span></li>`).join('');
   return `<h3>الأدوار ${S.count < S.min ? `(لو كنتوا ${S.min})` : ''}</h3><ul class="comp">${comp}</ul>
   <div class="sets">
     ${['doctor', 'detective', 'sniper', 'jester'].map((r) => check('role.' + r, ROLES[r].n, s.roles[r])).join('')}
     <label class="row"><span>عدد المافيا</span>${opts('mafia', [[0, 'حسب العدد'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']])}</label>
+    ${Object.keys(KINDS).map((k) => check('kind.' + k, KINDS[k].n, s.kinds[k])).join('')}
   </div>
+  <p class="note">شيخ المافيا بدخل لما يكون في اثنين مافيا أو أكثر. الإكسترا بزيد العدد واحد إذا كان عددكم بسمح.</p>
   ${extras()}
   <h3>طريقة اللعب</h3>
   <div class="sets">
@@ -419,7 +435,7 @@ function narratorPanel() {
   if (S.me.role !== 'narrator') return '';
   if (S.phase !== 'night') return '';
   const does = { mafia: 'بدها تقتل', doctor: 'بحمي', detective: 'بسأل عن', sniper: 'بطخ', neighbor: 'بتراقب' };
-  const rows = S.players.filter((p) => p.alive && does[p.role]).map((p) => `<li><b>${esc(p.name)}</b> <span>${ROLES[p.role].n}</span> <em>${!p.acted ? 'لسا ما اختار' : p.target ? `${does[p.role]} ${esc(name(p.target))}` : 'تخطّى'}</em></li>`);
+  const rows = S.players.filter((p) => p.alive && does[p.role]).map((p) => `<li><b>${esc(p.name)}</b> <span>${info(p).n}</span> <em>${!p.acted ? 'لسا ما اختار' : p.target ? `${does[p.role]} ${esc(name(p.target))}` : 'تخطّى'}${p.hush ? `، وبسكّت ${esc(name(p.hush))}` : ''}</em></li>`);
   return `<ul class="story">${rows.join('')}</ul>`;
 }
 
@@ -463,8 +479,10 @@ const doIt = {
   next: () => send({ t: 'next' }),
   reset: () => send({ t: 'reset' }),
   ready: () => send({ t: 'ready' }),
-  act: () => send({ t: 'act', id: sel }),
+  act() { send({ t: 'act', id: sel }); if (S.me.sub === 'silencer' && !S.me.hushDone) { S.me.acted = true; S.me.target = sel; sel = null; render(); } },
   skip() { sel = null; send({ t: 'act', id: null }); render(); },
+  hush() { send({ t: 'hush', id: sel }); sel = S.me.target; },
+  nohush() { send({ t: 'hush', id: null }); sel = S.me.target; },
   vote: () => send({ t: 'vote', id: sel }),
   novote() { sel = null; send({ t: 'vote', id: null }); render(); },
   async share() {
@@ -496,7 +514,7 @@ $('extra').addEventListener('change', (e) => {
   const k = x.dataset.set;
   if (!k) return;
   const v = x.type === 'checkbox' ? x.checked : k === 'mode' || k === 'theme' ? x.value : Number(x.value);
-  send({ t: 'settings', s: k.startsWith('role.') ? { roles: { [k.slice(5)]: v } } : { [k]: v } });
+  send({ t: 'settings', s: k.startsWith('role.') ? { roles: { [k.slice(5)]: v } } : k.startsWith('kind.') ? { kinds: { [k.slice(5)]: v } } : { [k]: v } });
 });
 
 // البطاقة بتنكشف طول ما إصبعك عليها

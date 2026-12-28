@@ -165,6 +165,7 @@ function createHub(vars) {
     next(ws, r, p) { r.room.hostNext(p); },
     reset(ws, r, p) { r.room.reset(p); },
     act(ws, r, p, m) { r.room.act(p, target(m.id)); },
+    hush(ws, r, p, m) { r.room.hush(p, target(m.id)); },
     vote(ws, r, p, m) { r.room.vote(p, target(m.id)); },
     ready(ws, r, p) { r.room.setReady(p); },
     chat(ws, r, p, m) { if (allow(ws, 'chat', 6, 6000)) r.room.say(p, m.text); else fail(ws, 'شوي شوي عالشات.'); },

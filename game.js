@@ -26,12 +26,22 @@ const autoMafia = (n) => (n >= 15 ? 4 : n >= 11 ? 3 : n >= 7 ? 2 : 1);
 
 function composition(n, s) {
   const cap = Math.max(1, Math.ceil(n / 2) - 1);
-  const mafia = Math.min(s.mafia || autoMafia(n), cap);
+  const mafia = Math.min((s.mafia || autoMafia(n)) + (s.kinds?.extra ? 1 : 0), cap);
   let room = Math.max(0, n - mafia - 1); // دايماً في مواطن واحد عالأقل
   const c = { mafia };
   for (const r of SPECIALS) if (s.roles[r] && room > 0) { c[r] = 1; room--; }
   c.citizen = Math.max(0, n - Object.values(c).reduce((a, b) => a + b, 0));
   return c;
+}
+
+// أنواع المافيا. الشيخ بدخل بس لما يكون معه شريك، وإلا الشايب ما رح يلاقي حدا أبداً
+const KINDS = ['sheikh', 'silencer', 'extra'];
+function mafiaKinds(count, k) {
+  const out = [];
+  if (k.sheikh && count >= 2) out.push('sheikh');
+  if (k.silencer && out.length < count) out.push('silencer');
+  if (k.extra && out.length < count) out.push('extra');
+  return out;
 }
 
 const clampInt = (v, lo, hi, d) => (Number.isInteger(v) ? Math.min(hi, Math.max(lo, v)) : d);
@@ -46,6 +56,7 @@ class Room {
     this.settings = {
       mode: 'auto', chat: true, voice: true, reveal: true, mafia: 0,
       roles: { doctor: true, detective: true, sniper: true, jester: true, neighbor: false, mukhtar: false, stubborn: false },
+      kinds: { sheikh: true, silencer: true, extra: false },
       theme: 'stone',
       night: 45, day: 120, vote: 45,
     };
@@ -57,6 +68,8 @@ class Room {
     this.timer = null;
     this.actions = new Map();
     this.votes = new Map();
+    this.hushPick = undefined; // اختيار مافيا التسكيت الليلة
+    this.silenced = null;      // مين ساكت بالنهار
     this.ready = new Set();
     this.report = null;
     this.winner = null;
@@ -76,7 +89,7 @@ class Room {
     const p = {
       id: 'p' + this.nextId++, token: randomBytes(18).toString('base64url'), name, bot,
       connected: true, alive: true, left: false, role: null, voice: 0,
-      bullet: false, lastSaved: null, notes: [], dropTimer: null, shield: false, plus: 0, fig: null,
+      bullet: false, lastSaved: null, notes: [], dropTimer: null, sub: null, lastHush: null, shield: false, plus: 0, fig: null,
     };
     this.players.set(p.id, p);
     if (!this.hostId && !bot) this.hostId = p.id;
@@ -194,6 +207,7 @@ class Room {
     if (s.roles && typeof s.roles === 'object') for (const r of SPECIALS) if (typeof s.roles[r] === 'boolean') c.roles[r] = s.roles[r];
     if (THEMES.includes(s.theme)) c.theme = s.theme;
     this.trim();
+    if (s.kinds && typeof s.kinds === 'object') for (const k of KINDS) if (typeof s.kinds[k] === 'boolean') c.kinds[k] = s.kinds[k];
     c.mafia = clampInt(s.mafia, 0, 5, c.mafia);
     c.night = clampInt(s.night, 15, 120, c.night);
     c.day = clampInt(s.day, 30, 600, c.day);
@@ -213,8 +227,10 @@ class Room {
     const deck = [];
     for (const [r, k] of Object.entries(composition(list.length, this.settings))) for (let i = 0; i < k; i++) deck.push(r);
     shuffle(deck);
-    list.forEach((x, i) => Object.assign(x, { role: deck[i], alive: true, bullet: deck[i] === 'sniper', shield: deck[i] === 'stubborn', lastSaved: null, notes: [] }));
-    if (manual) Object.assign(p, { role: 'narrator', alive: false, notes: [] });
+    list.forEach((x, i) => Object.assign(x, { role: deck[i], alive: true, bullet: deck[i] === 'sniper', shield: deck[i] === 'stubborn', sub: null, lastHush: null, lastSaved: null, notes: [] }));
+    const gang = shuffle(list.filter((x) => x.role === 'mafia'));
+    mafiaKinds(gang.length, this.settings.kinds).forEach((k, i) => { gang[i].sub = k; });
+    if (manual) Object.assign(p, { role: 'narrator', alive: false, sub: null, notes: [] });
     this.auto = !manual;
     this.round = 0;
     this.winner = null;
@@ -242,7 +258,7 @@ class Room {
     this.botTimers.clear();
     this.deadline = null;
     this.phase = phase;
-    if (phase === 'night') { this.round++; this.actions.clear(); this.report = null; }
+    if (phase === 'night') { this.round++; this.actions.clear(); this.report = null; this.hushPick = undefined; this.silenced = null; }
     if (phase === 'day') this.ready.clear();
     if (phase === 'vote') this.votes.clear();
     if (phase !== 'ended' && phase !== 'lobby') {
@@ -280,7 +296,7 @@ class Room {
     if (p.id !== this.hostId || this.phase === 'lobby') return;
     for (const x of [...this.players.values()]) {
       if (x.left) { this.players.delete(x.id); continue; }
-      Object.assign(x, { role: null, alive: true, bullet: false, shield: false, lastSaved: null, notes: [] });
+      Object.assign(x, { role: null, alive: true, bullet: false, shield: false, sub: null, lastHush: null, lastSaved: null, notes: [] });
       if (!x.connected) this.setConnected(x, false);
     }
     this.winner = null;
@@ -308,11 +324,25 @@ class Room {
     if (p.role === 'detective' && this.actions.get(p.id)) return; // التحقيق نهائي
     this.actions.set(p.id, target);
     if (p.role === 'detective' && target) {
-      p.notes.push({ round: this.round, id: target, mafia: this.players.get(target).role === 'mafia' });
+      p.notes.push({ round: this.round, id: target, mafia: this.players.get(target).role === 'mafia' && this.players.get(target).sub !== 'sheikh' });
     }
     if (p.role === 'mafia' && !p.bot) {
       for (const m of this.alive()) if (m.bot && m.role === 'mafia') this.actions.set(m.id, target);
     }
+    this.maybeFinish();
+    this.onUpdate();
+  }
+
+  canHush(p, target) {
+    if (this.phase !== 'night' || !p.alive || p.sub !== 'silencer') return false;
+    if (target === null) return true;
+    const t = this.players.get(target);
+    return !!t && t.alive && t.role !== 'mafia' && t.id !== p.lastHush;
+  }
+
+  hush(p, target) {
+    if (!this.canHush(p, target)) return;
+    this.hushPick = target;
     this.maybeFinish();
     this.onUpdate();
   }
@@ -324,7 +354,8 @@ class Room {
     let done = false;
     if (this.phase === 'night') {
       const m = waiting.filter((p) => p.role === 'mafia').map((p) => this.actions.get(p.id));
-      done = waiting.length > 0 && waiting.every((p) => this.actions.has(p.id)) && new Set(m).size <= 1;
+      done = waiting.length > 0 && waiting.every((p) => this.actions.has(p.id)) && new Set(m).size <= 1
+        && (this.hushPick !== undefined || !waiting.some((p) => p.sub === 'silencer'));
     } else if (this.phase === 'vote') {
       done = waiting.length > 0 && waiting.every((p) => this.votes.has(p.id));
     } else if (this.phase === 'day') {
@@ -337,6 +368,8 @@ class Room {
 
   resolveNight() {
     const get = (r) => this.alive().find((p) => p.role === r);
+    const husher = this.alive().find((p) => p.sub === 'silencer');
+    if (husher) husher.lastHush = this.hushPick || null;
     const hits = new Set();
     const tally = new Map();
     for (const m of this.alive()) {
@@ -368,6 +401,7 @@ class Room {
     }
     const deaths = [...hits].filter((id) => this.players.get(id)?.alive);
     for (const id of deaths) this.players.get(id).alive = false;
+    this.silenced = husher && this.players.get(this.hushPick)?.alive ? this.hushPick : null;
     this.report = { type: 'night', deaths, saved };
     this.log.push({ round: this.round, type: 'night', deaths, saved });
     this.winner = this.checkWin();
@@ -444,6 +478,11 @@ class Room {
   botMove(b) {
     const others = this.alive().filter((p) => p !== b);
     if (this.phase === 'night') {
+      if (b.sub === 'silencer' && this.hushPick === undefined) {
+        const q = others.filter((p) => this.canHush(b, p.id));
+        this.hush(b, q.length ? pick(q).id : null);
+        if (this.phase !== 'night') return;
+      }
       if (this.actions.has(b.id)) return;
       if (b.role === 'mafia') {
         const mates = this.alive().filter((p) => p.role === 'mafia' && p !== b);
@@ -469,6 +508,7 @@ class Room {
     const open = this.settings.chat ? 'all' : null;
     if (!this.playing() || p.role === 'narrator') return open;
     if (!p.alive) return 'dead';
+    if (p.id === this.silenced) return null;
     if (this.phase === 'night') return p.role === 'mafia' ? 'mafia' : null;
     return this.phase === 'reveal' ? null : open;
   }
@@ -502,7 +542,7 @@ class Room {
     if (this.playing() && p.role !== 'narrator') {
       if (!p.alive) ok = (x) => !x.alive; // الراوي محسوب معهم
       else if (this.phase === 'night') ok = (x) => p.role === 'mafia' && (x.role === 'narrator' || (x.role === 'mafia' && x.alive));
-      else if (this.phase === 'reveal') ok = () => false;
+      else if (this.phase === 'reveal' || p.id === this.silenced) ok = () => false;
     }
     return others.filter(ok).map((x) => x.id);
   }
@@ -518,8 +558,10 @@ class Room {
       t: 'state', code: this.code, phase: this.phase, phaseId: this.phaseId, round: this.round,
       left: this.deadline ? Math.max(0, this.deadline - Date.now()) : null,
       auto: this.auto, settings: this.settings, hostId: this.hostId,
+      silenced: this.silenced,
       me: {
-        id: me.id, role: me.role, alive: me.alive, bullet: me.bullet, shield: me.shield, plus: this.hasPlus(me) ? me.plus : 0, fig: me.fig, lastSaved: me.lastSaved, notes: me.notes,
+        id: me.id, role: me.role, sub: me.sub, lastHush: me.lastHush,
+        hushDone: me.sub === 'silencer' && night && this.hushPick !== undefined, hush: me.sub === 'silencer' && night ? this.hushPick ?? null : null, alive: me.alive, bullet: me.bullet, shield: me.shield, plus: this.hasPlus(me) ? me.plus : 0, fig: me.fig, lastSaved: me.lastSaved, notes: me.notes,
         acted: night && this.actions.has(me.id), target: night ? this.actions.get(me.id) ?? null : null,
         voted: this.votes.has(me.id) && this.phase === 'vote', ready: this.ready.has(me.id),
         voice: me.voice, voiceTo: this.voiceTo(me), channel: this.channel(me),
@@ -527,13 +569,15 @@ class Room {
       players: [...this.players.values()].map((p) => {
         const mate = me.role === 'mafia' && p.role === 'mafia';
         const seen = p === me || all || mate || p.role === 'narrator' || (this.playing() && this.settings.reveal && !p.alive);
-        const o = { id: p.id, name: p.name, bot: p.bot, on: p.connected, alive: p.alive, left: p.left, voice: p.voice, fig: p.fig, role: seen ? p.role : null };
+        const o = { id: p.id, name: p.name, bot: p.bot, on: p.connected, alive: p.alive, left: p.left, voice: p.voice, fig: p.fig, role: seen ? p.role : null, sub: seen ? p.sub : null };
         if (night && this.actions.has(p.id) && (me.role === 'narrator' || (mate && me.alive))) { o.acted = true; o.target = this.actions.get(p.id); }
+        if (night && me.role === 'narrator' && p.sub === 'silencer' && this.hushPick) o.hush = this.hushPick;
         if (showVotes && this.votes.has(p.id)) { o.voted = true; o.vote = this.votes.get(p.id); }
         return o;
       }),
       report: this.report, winner: over ? this.winner : null, log: over ? this.log : null,
       comp: this.phase === 'lobby' ? composition(Math.max(MIN_PLAYERS, lobbyCount), this.settings) : null,
+      kinds: this.phase === 'lobby' ? mafiaKinds(composition(Math.max(MIN_PLAYERS, lobbyCount), this.settings).mafia, this.settings.kinds) : null,
       count: lobbyCount, min: MIN_PLAYERS, readiness: this.phase === 'day' ? this.readiness() : null,
     };
   }
@@ -550,4 +594,4 @@ function cleanName(s) {
   return String(s || '').replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 16);
 }
 
-module.exports = { Room, FIGURES, composition, MIN_PLAYERS, MAX_PLAYERS };
+module.exports = { Room, FIGURES, mafiaKinds, composition, MIN_PLAYERS, MAX_PLAYERS };
