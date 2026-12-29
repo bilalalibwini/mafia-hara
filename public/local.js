@@ -1,7 +1,7 @@
 'use strict';
 // ---------- الجوال الواحد ----------
 // نفس محرك القواعد بشتغل جوّا المتصفح، والشاشة بتعرض للي ماسك الجوال بس اللي إله حق يشوفه
-const setup = { names: [], looks: {}, judge: false, mafia: 0, reveal: true, day: 180, style: 'free', turn: 60, roles: {}, kinds: { silencer: true }, ...(disk.get('local') || {}) };
+const setup = { names: [], looks: {}, judge: false, mafia: 0, reveal: true, gap: 5, day: 180, style: 'free', turn: 60, roles: {}, kinds: { silencer: true }, ...(disk.get('local') || {}) };
 setup.mafia = Math.min(setup.mafia, 3);
 setup.roles = { doctor: true, detective: true, sniper: true, chief: true, son: true, ...setup.roles };
 const WATCHER = { id: 'none', role: null, sub: null, alive: false, notes: [], voice: 0, plus: 0, fig: null };
@@ -37,6 +37,7 @@ function paintSetup() {
     <label class="row"><span>عدد المافيا</span>${pickOne('mafia', [[0, 'حسب العدد'], [1, 1], [2, 2], [3, 3]], setup.mafia)}</label>
     <label class="row"><span>طريقة النهار</span>${pickOne('style', [['free', 'نقاش مفتوح'], ['classic', 'الكلاسيكية']], setup.style)}</label>
     ${setup.style === 'classic' ? `<label class="row"><span>وقت كل لاعب بالكلام</span>${pickOne('turn', [[30, '30 ثانية'], [45, '45 ثانية'], [60, 'دقيقة'], [90, 'دقيقة ونص']], setup.turn)}</label>` : `<label class="row"><span>وقت النقاش</span>${pickOne('day', [[60, 'دقيقة'], [120, 'دقيقتين'], [180, '3 دقايق'], [300, '5 دقايق']], setup.day)}</label>`}
+    ${setup.judge ? `<label class="row"><span>الفاصل بين الأدوار بالليل</span>${pickOne('gap', [[5, '5 ثواني'], [8, '8 ثواني'], [10, '10 ثواني'], [15, '15 ثانية']], setup.gap)}</label>` : ''}
     ${sw('reveal', 'اكشف دور اللي بطلع', setup.reveal)}
     <label class="row"><span>المعلّق الصوتي</span><input type="checkbox" class="sw" data-l="speak" ${speak ? 'checked' : ''}></label>
   </div>`);
@@ -101,16 +102,26 @@ function onPhase() {
       const has = (f) => seats().find(f);
       L.steps = [{ k: 'mafia', p: r.killer() }, { k: 'silencer', p: has((p) => p.sub === 'silencer') }, ...['doctor', 'detective', 'sniper'].map((k) => ({ k, p: has((p) => p.role === k) }))].filter((s) => s.p);
       L.step = 0;
+      rest(Math.max(setup.gap, 8));
     } else { L.queue = r.alive().map((p) => p.id); nextTurn(); }
   }
 }
+// الفاصل: الكل نايم، وبعدها بيبلش الدور اللي بعده لحاله
+function rest(secs) {
+  clearTimeout(L.restT);
+  L.rest = true;
+  until = performance.now() + secs * 1000;
+  const room = L.room;
+  L.restT = setTimeout(() => { if (L?.room === room && L.rest) wakeStep(); }, secs * 1000);
+}
+function wakeStep() { clearTimeout(L.restT); L.rest = false; until = null; sel = null; refresh(); }
 function nextTurn() { L.who = L.queue.shift() || null; L.covered = true; sel = null; }
 
 function refresh() {
   const r = L.room;
   const fresh = L.phaseId !== r.phaseId;
   if (fresh) onPhase();
-  const step = L.steps && L.steps[L.step];
+  const step = L.steps && !L.rest && L.steps[L.step];
   const live = stepLive();
   const me = step ? (live ? step.p : WATCHER) : L.who && !L.covered ? cur() : WATCHER;
   S = r.view(me);
@@ -120,24 +131,25 @@ function refresh() {
     delete p.voted;
     delete p.vote;
     // الشباك المفتوح: اللي عليه الدور، ولما يخلصوا الأدوار بيفتحوا كلهم
-    p.awake = L.steps ? (!step ? p.alive : live && p.alive && (['mafia', 'silencer'].includes(step.k) ? p.role === 'mafia' : p.id === step.p.id)) : p.id === L.who;
+    p.awake = L.steps ? (!step ? p.alive && !L.rest : live && p.alive && (['mafia', 'silencer'].includes(step.k) ? p.role === 'mafia' : p.id === step.p.id)) : p.id === L.who;
   }
   freshSel();
   screen('room');
   render();
   paintCover();
-  const at = [r.phaseId, L.who, L.covered, L.step].join();
+  const at = [r.phaseId, L.who, L.covered, L.step, L.rest].join();
   if (L.at !== at) { L.at = at; $('stage').scrollTop = 0; }
   if (fresh) {
     if (r.phase !== 'reveal') { lastPhase = r.phase; announce(); }
   }
   // مع حكم: المعلّق بنادي كل دور بوقته، وبنيّم اللي قبله
-  if (L.steps && L.said !== `${r.phaseId}.${L.step}`) {
-    L.said = `${r.phaseId}.${L.step}`;
+  const saying = `${r.phaseId}.${L.step}.${L.rest}`;
+  if (L.steps && L.said !== saying) {
+    L.said = saying;
     const s = L.steps[L.step];
-    const list = nightClips(L.step === 0, L.steps[L.step - 1]?.k, s?.k);
+    const list = L.rest || s ? nightClips(L.rest, L.steps[L.step - 1]?.k, s?.k) : [];
     if (L.step) sfx.play('flip');
-    if (speak) sfx.talk(list, L.step === 0 ? 1800 : 250);
+    if (speak) sfx.talk(list, L.step === 0 && L.rest ? 1200 : 250);
   }
 }
 
@@ -162,12 +174,13 @@ const JUDGE = {
   detective: ['صحّي الشايب', 'عن مين بسأل؟ جاوبه بإشارة راس، بدون ما تحكي.'],
   sniper: ['صحّي القناص', 'بده يطخ حدا؟ معه رصاصة وحدة للعبة كلها.'],
 };
-const stepLive = () => { const s = L.steps?.[L.step]; return s && s.p.alive && !(s.k === 'sniper' && !s.p.bullet); };
+const stepLive = () => { const s = !L.rest && L.steps?.[L.step]; return s && s.p.alive && !(s.k === 'sniper' && !s.p.bullet); };
 
 function localWords() {
   const { phase } = S;
   if (L.steps) {
     const s = L.steps[L.step];
+    if (L.rest) return [L.step === 0 ? 'نزل الليل' : 'الكل نايم', s ? `بعد شوي دور ${s.k === 'mafia' ? 'المافيا' : ROLES[s.k].n}.` : 'خلصوا الأدوار.'];
     if (!s) return ['خلص الليل', 'خلّي الكل يفتّح عيونه، وبعدها طلّع الصبح.'];
     if (!stepLive()) return [`نادي على ${(KINDS[s.k] || ROLES[s.k]).n}`, s.p.alive ? 'خلصت رصاصته. ناديه عادي، استنى شوي وكمّل.' : 'هو ميت، بس ناديه وكأنه عايش عشان ما حدا يعرف. استنى شوي وكمّل.'];
     if (s.k === 'mafia') return [JUDGE.mafia[0], `${JUDGE.mafia[1]} ${esc(s.p.name)}${s.p.sub === 'sheikh' ? '، شيخ المافيا،' : ''} هو اللي بختار الضحية.`];
@@ -195,6 +208,7 @@ function localActions() {
   if (phase === 'night') {
     if (L.steps) {
       const s = L.steps[L.step];
+      if (L.rest) return btn('localWake', 'كمّل هلأ');
       if (!s) return btn('localNext', 'طلّع الصبح', 'main');
       if (!stepLive()) return btn('localStep', 'كمّل', 'main');
       if (s.k === 'detective' && me.target) { const n = me.notes.find((x) => x.round === S.round); return `<p class="note big ${n.mafia ? 'bad' : ''}">${esc(name(n.id))} ${said(n)}</p>` + btn('localStep', 'جاوبته، كمّل', 'main'); }
@@ -230,6 +244,7 @@ function localSend(o) {
 
 function localClose() {
   sfx.hush();
+  clearTimeout(L.restT);
   L.room.destroy();
   L = null;
   S = null;
@@ -258,7 +273,13 @@ Object.assign(doIt, {
   localStart: localBegin,
   localOpen() { sfx.play('flip'); L.covered = false; sel = null; refresh(); },
   localDone() { nextTurn(); refresh(); },
-  localStep() { L.step++; sel = null; refresh(); },
+  localStep() {
+    L.step++;
+    sel = null;
+    if (L.steps[L.step]?.k !== 'silencer') rest(setup.gap); // المافيا بيضلوا صاحيين للتسكيت
+    refresh();
+  },
+  localWake: () => wakeStep(),
   localNext() { L.room.next(); },
   localVote() { sfx.play('ok'); const t = sel; const by = L.room.alive().find((p) => p.id !== t); L.room.votes.clear(); L.room.vote(by, t); L.room.next(); },
   localPull() { L.room.pull(L.room.players.get(L.room.puller), sel); },

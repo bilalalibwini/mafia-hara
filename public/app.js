@@ -180,7 +180,7 @@ $('create').onclick = () => { const name = myName(); if (name) request({ t: 'cre
 // ---------- الرسم ----------
 const P = (id) => S.players.find((p) => p.id === id);
 const name = (id) => P(id)?.name ?? 'لاعب طلع';
-const stepName = () => (S.step.k === 'mafia' ? 'المافيا' : (KINDS[S.step.k] || ROLES[S.step.k]).n);
+const stepName = () => (!S.step.k ? '' : S.step.k === 'mafia' ? 'المافيا' : (KINDS[S.step.k] || ROLES[S.step.k]).n);
 let selKey = '';
 // كل مهمة بتبلش باختيارها هي، مش باختيار اللي قبلها
 function freshSel() { const k = [S.phaseId, S.me.id, S.me.task].join(); if (k !== selKey) { selKey = k; sel = S.me.target ?? null; } }
@@ -223,6 +223,7 @@ function words() {
   }
   if (phase === 'reveal') return nar ? ['إنت الحكم', 'الكل بشوف دوره هلأ. انقل عالليل لما يجهزوا.'] : ['شوف دورك', 'اضغط عالبطاقة وخلّي إصبعك عليها. انتبه مين قاعد جنبك.'];
   if (phase === 'night') {
+    if (S.step?.rest) return [S.step.i === 0 ? 'نزل الليل' : 'الكل نايم', S.step.k ? `بعد شوي دور ${stepName()}.` : 'خلصوا الأدوار. الصبح قرّب.'];
     if (nar) return [`دور ${stepName()}`, S.step.live ? 'استنى الاختيار، وبعدها انقل للي بعده.' : 'ما حدا صاحي بهالدور. استنى شوي وانقل، عشان ما ينكشف إشي.'];
     if (!me.alive) return [`دور ${stepName()}`, S.settings.ghost ? 'إنت ميت، وبتشوف كل الأدوار. ما تخبّر العايشين.' : 'إنت ميت. احكي مع الأموات بالشات.'];
     if (!me.task && P(me.id).awake) return ['المافيا صاحيين', `${name(S.killer)} بيقتل${S.players.some((p) => p.sub === 'silencer' && p.alive) ? '، ومافيا التسكيت بيسكّت' : ''}. إنت معهم بالشات.`];
@@ -344,7 +345,7 @@ function actions() {
   if (phase === 'ended') return isHost() ? btn('reset', 'لعبة جديدة بنفس الغرفة', 'main') : '<p class="note">بنستنى صاحب الغرفة يفتح لعبة جديدة.</p>';
   if (me.role === 'narrator') {
     if (S.auto) return '';
-    return btn('next', { reveal: 'ابدأ الليل', night: S.step && S.step.i + 1 < S.step.n ? 'الدور اللي بعده' : 'طلّع الصبح', dawn: 'كمّل', day: 'ابدأ التصويت', talk: 'اللي بعده', defend: 'خلص دفاعه', vote: 'سكّر التصويت', pull: 'كمّل بدون سحب', verdict: 'كمّل' }[phase], 'main');
+    return btn('next', { reveal: 'ابدأ الليل', night: S.step?.rest ? 'كمّل هلأ' : 'خلص دوره، نيّمه', dawn: 'كمّل', day: 'ابدأ التصويت', talk: 'اللي بعده', defend: 'خلص دفاعه', vote: 'سكّر التصويت', pull: 'كمّل بدون سحب', verdict: 'كمّل' }[phase], 'main');
   }
   if (phase === 'dawn' && me.role === 'neighbor') {
     const w = me.notes.find((n) => n.round === S.round);
@@ -380,7 +381,7 @@ const opts = (key, list) => `<select data-set="${key}" data-v="${S.settings[key]
 const check = (key, text, val) => `<label class="row"><span>${text}</span><input type="checkbox" class="sw" data-set="${key}" ${val ? 'checked' : ''} ${isHost() ? '' : 'disabled'}></label>`;
 function lobby() {
   const s = S.settings;
-  const secs = (a) => a.map((v) => [v, v < 60 ? `${v} ثانية` : v === 60 ? 'دقيقة' : v === 120 ? 'دقيقتين' : v % 60 ? `${Math.floor(v / 60)} دقيقة ونص` : `${v / 60} دقايق`]);
+  const secs = (a) => a.map((v) => [v, v <= 10 ? `${v} ثواني` : v < 60 ? `${v} ثانية` : v === 60 ? 'دقيقة' : v === 120 ? 'دقيقتين' : v % 60 ? `${Math.floor(v / 60)} دقيقة ونص` : `${v / 60} دقايق`]);
   const comp = [...S.kinds.map((k) => [k, 1]), ...Object.entries(S.comp).map(([r, k]) => [r, r === 'mafia' ? k - S.kinds.length : k])].filter(([, k]) => k).map(([r, k]) => `<li class="${KINDS[r] ? 'mafia' : r}">${roleIcon(r)}<span>${(KINDS[r] || ROLES[r]).n}${k > 1 ? ` × ${k}` : ''}</span></li>`).join('');
   return `<h3>الأدوار ${S.count < S.min ? `(لو كنتوا ${S.min})` : ''}</h3><ul class="comp">${comp}</ul>
   <div class="sets">
@@ -397,6 +398,7 @@ function lobby() {
     <label class="row"><span>مين الحكم</span>${opts('judge', [['', 'الموقع لحاله'], ...S.players.filter((p) => !p.bot).map((p) => [p.id, p.id === S.me.id ? `${esc(p.name)} (إنت)` : esc(p.name)])])}</label>
     ${check('chat', 'شات مكتوب', s.chat)}${check('voice', 'مكالمة صوتية', s.voice)}${check('reveal', 'اكشف دور اللي بطلع', s.reveal)}${check('ghost', 'الميت بشوف كل الأدوار', s.ghost)}
     ${!s.judge ? `<label class="row"><span>وقت كل دور بالليل</span>${opts('wake', secs([15, 20, 30, 45]))}</label>
+    <label class="row"><span>الفاصل بين الأدوار بالليل</span>${opts('gap', secs([5, 8, 10, 15]))}</label>
     ${s.style === 'classic' ? `<label class="row"><span>وقت كل لاعب بالكلام</span>${opts('turn', secs([30, 45, 60, 90]))}</label>` : `<label class="row"><span>وقت النقاش</span>${opts('day', secs([60, 120, 180, 300, 600]))}</label>`}
     <label class="row"><span>وقت التصويت</span>${opts('vote', secs([30, 45, 60, 90]))}</label>` : ''}
   </div>
@@ -584,17 +586,16 @@ document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-ho
 // ---------- المعلّق ----------
 // بنادي على كل الأدوار اللي باللعبة، حتى لو صاحب الدور مات، عشان ما ينكشف إشي
 const hasSilencer = () => Engine.mafiaKinds(Engine.composition(S.players.filter((p) => p.role !== 'narrator').length, S.settings).mafia, S.settings.kinds).includes('silencer');
-// كل دور: بنيّم اللي قبله، وبصحّي اللي عليه
-const nightClips = (first, prev, k) => (k === 'silencer' ? ['silencer'] : [
-  first ? (S.round > 1 ? 'night2' : 'night') : `${prev === 'silencer' ? 'mafia' : prev}_s`,
-  ...(k === 'mafia' ? ['mafia', 'sheikh', ...(!L && hasSilencer() ? ['silencer'] : [])] : k ? [k] : []),
-]);
+// بالفاصل: إعلان الليل أو تنييم اللي خلص دوره. وبعده منصحّي اللي عليه الدور
+const nightClips = (rest, prev, k) => (rest
+  ? [prev ? `${prev === 'silencer' ? 'mafia' : prev}_s` : S.round > 1 ? 'night2' : 'night']
+  : k === 'mafia' ? ['mafia', 'sheikh', ...(!L && hasSilencer() ? ['silencer'] : [])] : [k]);
 function announce() {
-  const later = S.phase === 'night' && S.step?.i > 0;
+  const later = S.phase === 'night' && S.step && !(S.step.rest && S.step.i === 0);
   if (later) sfx.play('flip'); else sfx.phase(S);
   const r = S.report;
   const list = {
-    reveal: ['reveal'], night: S.step ? nightClips(!later, S.step.prev, S.step.k) : [S.round > 1 ? 'night2' : 'night'], day: ['day'], talk: S.turn.i === 1 ? ['talk'] : null, defend: ['defend'], vote: [S.final ? 'final' : 'vote'], pull: ['son'],
+    reveal: ['reveal'], night: S.step ? nightClips(S.step.rest, S.step.prev, S.step.k) : [S.round > 1 ? 'night2' : 'night'], day: ['day'], talk: S.turn.i === 1 ? ['talk'] : null, defend: ['defend'], vote: [S.final ? 'final' : 'vote'], pull: ['son'],
     dawn: r && [(r.deaths?.length ? 'dead' : 'safe') + (S.round % 2 ? '' : '2'), S.silenced && 'mute'],
     verdict: r && [r.pulled ? 'pulled' : r.out ? 'out' : 'none'],
     ended: [S.winner === 'mafia' ? 'mafiawin' : 'town'],

@@ -80,7 +80,7 @@ class Room {
       kinds: { silencer: true },
       theme: 'stone',
       style: 'free', // free: نقاش مفتوح، classic: كلام بالدور ودفاع وتصويت ثاني
-      wake: 20, day: 120, // wake: وقت كل دور بالليل
+      wake: 20, gap: 5, day: 120, // wake: وقت كل دور بالليل، gap: الفاصل بين الأدوار
       vote: 45, turn: 60,
     };
     this.phase = 'lobby';
@@ -259,6 +259,7 @@ class Room {
     if (s.kinds && typeof s.kinds === 'object') if (typeof s.kinds.silencer === 'boolean') c.kinds.silencer = s.kinds.silencer;
     c.mafia = clampInt(s.mafia, 0, MAX_MAFIA, c.mafia);
     c.wake = clampInt(s.wake, 15, 60, c.wake);
+    c.gap = clampInt(s.gap, 5, 30, c.gap);
     c.day = clampInt(s.day, 30, 600, c.day);
     c.vote = clampInt(s.vote, 15, 120, c.vote);
     c.turn = clampInt(s.turn, 15, 180, c.turn);
@@ -316,6 +317,7 @@ class Room {
     if (phase === 'night') { this.round++; this.actions.clear(); this.report = null; this.killPick = this.hushPick = undefined; this.silenced = null; }
     this.steps = phase === 'night' && !this.local ? this.nightSteps() : null;
     this.step = 0;
+    this.resting = !!this.steps; // الليل ببلش بفاصل، والكل نايم
     this.stepAt = Date.now();
     if (phase === 'day') this.ready.clear();
     if (phase === 'vote') this.votes.clear();
@@ -326,7 +328,8 @@ class Room {
         let d = this.steps ? this.stepMs() : this.duration(phase);
         if (phase === 'day' && !this.alive().some((p) => !p.bot)) d = 4000 * this.speed;
         this.arm(d);
-      } else if (this.speaker) this.arm(this.duration(phase)); // وقت الكلام محسوب حتى مع حكم
+      } else if (this.steps) this.arm(this.stepMs());
+      else if (this.speaker) this.arm(this.duration(phase)); // وقت الكلام محسوب حتى مع حكم
       this.scheduleBots();
     }
     this.onUpdate();
@@ -335,7 +338,7 @@ class Room {
   next() {
     switch (this.phase) {
       case 'reveal': return this.enter('night');
-      case 'night': return this.steps && this.step + 1 < this.steps.length ? this.nextStep() : this.resolveNight();
+      case 'night': return this.steps && !(this.resting && this.step >= this.steps.length) ? this.nextStep() : this.resolveNight();
       case 'dawn': return this.puller ? this.enter('pull') : this.winner ? this.end(this.winner) : this.startDay();
       case 'talk': case 'defend': return this.nextSpeaker(this.phase);
       case 'day': return this.enter('vote');
@@ -431,7 +434,7 @@ class Room {
   // مين عليه يختار بهالدور. إذا مات صاحب الدور منستنى عالفاضي عشان ما ينكشف
   actor() {
     const k = this.steps?.[this.step];
-    if (!k) return null;
+    if (!k || this.resting) return null;
     const p = k === 'mafia' ? this.killer() : this.alive().find((x) => x.role === k && (k !== 'sniper' || x.bullet));
     return p?.connected ? p : null;
   }
@@ -439,23 +442,28 @@ class Room {
   isAwake(p) {
     if (this.phase !== 'night' || !p.alive) return false;
     if (!this.steps) return true;
+    if (this.resting) return false;
     return this.steps[this.step] === 'mafia' ? p.role === 'mafia' : this.actor() === p;
   }
 
   stepMs() {
+    // أول فاصل أطول شوي، عشان المعلّق يلحق يعلن الليل
+    if (this.resting) return Math.max(this.settings.gap, this.step === 0 ? 8 : 0) * 1000 * this.speed;
     const k = this.steps[this.step];
-    return (this.actor() ? (this.settings.wake + (k === 'mafia' ? 10 : 0)) * 1000 : (k === 'mafia' ? 19000 : 9500) + randomInt(4000)) * this.speed;
+    return (this.actor() ? (this.settings.wake + (k === 'mafia' ? 10 : 0)) * 1000 : (k === 'mafia' ? 11000 : 6500) + randomInt(4000)) * this.speed;
   }
 
+  // دور، فاصل، دور، فاصل...
   nextStep() {
-    this.step++;
+    if (!this.resting) this.step++;
+    this.resting = !this.resting;
     this.phaseId++;
     this.stepAt = Date.now();
     clearTimeout(this.timer);
     this.deadline = null;
     for (const t of this.botTimers) clearTimeout(t);
     this.botTimers.clear();
-    if (this.auto) this.arm(this.stepMs());
+    if (this.auto || this.resting) this.arm(this.stepMs()); // الفاصل بيخلص لحاله حتى مع حكم
     this.scheduleBots();
     this.onUpdate();
   }
@@ -463,6 +471,7 @@ class Room {
   // شو المطلوب من اللاعب هلأ. idle: على جوال واحد بس، عشان الكل يمسك الجوال نفس الوقت
   taskOf(p) {
     if (this.phase !== 'night' || !p.alive || !p.role || p.role === 'narrator') return null;
+    if (this.steps && this.resting) return null;
     const now = (k) => !this.steps || this.steps[this.step] === k;
     const rest = this.steps ? null : 'idle';
     if (p.role === 'mafia') {
@@ -517,7 +526,7 @@ class Room {
       const waitFor = this.alive().filter((p) => p.connected && !['idle', null].includes(this.taskOf(p)));
       if (waitFor.some((p) => this.pickOf(p, this.taskOf(p)) === undefined)) return;
       // منخلي المعلّق يخلص جملته، والشايب يلحق يقرا الجواب
-      const least = this.stepAt + (this.step === 0 ? 18500 : 8800) * this.speed - Date.now();
+      const least = this.stepAt + (this.step === 0 ? 10800 : 6000) * this.speed - Date.now();
       const rest = Math.max((task === 'detective' ? 4500 : 2000) * this.speed, least);
       if (this.deadline - Date.now() > rest) this.arm(rest);
       return;
@@ -749,7 +758,7 @@ class Room {
       left: this.deadline && !(this.steps && !this.isAwake(me) && me.role !== 'narrator') ? Math.max(0, this.deadline - Date.now()) : null,
       auto: this.auto, settings: this.settings, hostId: this.hostId,
       // الكل بعرف دور مين هلأ، بس الحكم لحاله بعرف إذا في حدا صاحي
-      step: this.steps && { i: this.step, n: this.steps.length, k: this.steps[this.step], prev: this.steps[this.step - 1] || null, live: me.role === 'narrator' ? !!this.actor() : undefined },
+      step: this.steps && { i: this.step, n: this.steps.length, k: this.steps[this.step] || null, rest: this.resting, prev: this.steps[this.step - 1] || null, live: me.role === 'narrator' ? !!this.actor() : undefined },
       killer: night && (me.role === 'narrator' || (me.role === 'mafia' && me.alive)) ? this.killer()?.id : null,
       kill: night && (me.role === 'narrator' || (me.role === 'mafia' && me.alive)) ? this.killPick ?? null : null,
       silenced: this.silenced, speaker: this.speaker, turn: this.turn, nextUp: this.speaker ? this.queue[0] || null : null,
