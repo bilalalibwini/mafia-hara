@@ -152,11 +152,6 @@ function createHub(vars) {
     fig(ws, r, p, m) { r.room.setFigure(p, m.id); },
     leave(ws, r, p) { r.socks.delete(p.id); ws.r = ws.p = null; r.room.leave(p); send(ws, { t: 'gone' }); },
     settings(ws, r, p, m) { r.room.configure(p, m.s); },
-    bot(ws, r, p) {
-      if (p.id !== r.room.hostId) return;
-      const j = r.room.addBot();
-      if (j.error) fail(ws, j.error); else r.room.onUpdate();
-    },
     kick(ws, r, p, m) {
       const x = r.room.players.get(m.id);
       if (p.id === r.room.hostId && x && x !== p && r.room.phase === 'lobby') kick(r, x);

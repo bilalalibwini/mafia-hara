@@ -13,16 +13,16 @@ function game(list) {
   return { r, ps };
 }
 
-test('أنواع المافيا بتتوزع حسب العدد', () => {
-  const all = { sheikh: true, silencer: true, extra: true };
-  assert.deepEqual(mafiaKinds(1, all), ['silencer']);
-  assert.deepEqual(mafiaKinds(2, all), ['sheikh', 'silencer']);
-  assert.deepEqual(mafiaKinds(3, all), ['sheikh', 'silencer', 'extra']);
-  assert.deepEqual(mafiaKinds(3, {}), []);
-  const s = { mafia: 0, roles: {}, kinds: all };
-  assert.equal(composition(8, s).mafia, 3);
-  assert.equal(composition(4, s).mafia, 1); // ما بتتخطى الحد
-  for (let n = 4; n <= 16; n++) assert.ok(composition(n, s).mafia < n / 2);
+test('أكثر إشي 3 مافيا: شيخ وتسكيت وإكسترا', () => {
+  const k = { silencer: true };
+  assert.deepEqual(mafiaKinds(1, k), ['sheikh']);
+  assert.deepEqual(mafiaKinds(2, k), ['sheikh', 'silencer']);
+  assert.deepEqual(mafiaKinds(3, k), ['sheikh', 'silencer', 'extra']);
+  assert.deepEqual(mafiaKinds(2, {}), ['sheikh', 'extra']);
+  for (let n = 4; n <= 16; n++) for (const mafia of [0, 1, 2, 3, 5]) {
+    const c = composition(n, { mafia, roles: {}, kinds: k }).mafia;
+    assert.ok(c >= 1 && c <= 3 && c < n / 2);
+  }
 });
 
 test('الشايب بكشف الشيخ، وقرار الشيخ بمشي لما يختلفوا', () => {

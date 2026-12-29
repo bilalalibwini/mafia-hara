@@ -1,7 +1,8 @@
 'use strict';
 // ---------- الجوال الواحد ----------
 // نفس محرك القواعد بشتغل جوّا المتصفح، والشاشة بتعرض للي ماسك الجوال بس اللي إله حق يشوفه
-const setup = { names: [], looks: {}, judge: false, mafia: 0, reveal: true, day: 180, style: 'free', turn: 60, roles: {}, kinds: { sheikh: true, silencer: true, extra: false }, ...(disk.get('local') || {}) };
+const setup = { names: [], looks: {}, judge: false, mafia: 0, reveal: true, day: 180, style: 'free', turn: 60, roles: {}, kinds: { silencer: true }, ...(disk.get('local') || {}) };
+setup.mafia = Math.min(setup.mafia, 3);
 setup.roles = { doctor: true, detective: true, sniper: true, chief: true, son: true, ...setup.roles };
 const WATCHER = { id: 'none', role: null, sub: null, alive: false, notes: [], voice: 0, plus: 0, fig: null };
 const cur = () => L.room.players.get(L.who);
@@ -32,8 +33,8 @@ function paintSetup() {
   <ul class="comp">${comp.map(([r, k]) => `<li class="${KINDS[r] ? 'mafia' : r}">${roleIcon(r)}<span>${(KINDS[r] || ROLES[r]).n}${k > 1 ? ` × ${k}` : ''}</span></li>`).join('')}</ul>
   <div class="sets">
     ${BASE.map((r) => sw('roles.' + r, ROLES[r].n, setup.roles[r])).join('')}
-    ${Object.keys(KINDS).map((k) => sw('kinds.' + k, KINDS[k].n, setup.kinds[k])).join('')}
-    <label class="row"><span>عدد المافيا</span>${pickOne('mafia', [[0, 'حسب العدد'], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5]], setup.mafia)}</label>
+    ${sw('kinds.silencer', KINDS.silencer.n, setup.kinds.silencer)}
+    <label class="row"><span>عدد المافيا</span>${pickOne('mafia', [[0, 'حسب العدد'], [1, 1], [2, 2], [3, 3]], setup.mafia)}</label>
     <label class="row"><span>طريقة النهار</span>${pickOne('style', [['free', 'نقاش مفتوح'], ['classic', 'الكلاسيكية']], setup.style)}</label>
     ${setup.style === 'classic' ? `<label class="row"><span>وقت كل لاعب بالكلام</span>${pickOne('turn', [[30, '30 ثانية'], [45, '45 ثانية'], [60, 'دقيقة'], [90, 'دقيقة ونص']], setup.turn)}</label>` : `<label class="row"><span>وقت النقاش</span>${pickOne('day', [[60, 'دقيقة'], [120, 'دقيقتين'], [180, '3 دقايق'], [300, '5 دقايق']], setup.day)}</label>`}
     ${sw('reveal', 'اكشف دور اللي بطلع', setup.reveal)}
@@ -119,7 +120,7 @@ function refresh() {
     delete p.voted;
     delete p.vote;
     // الشباك المفتوح: اللي عليه الدور، ولما يخلصوا الأدوار بيفتحوا كلهم
-    p.awake = L.steps ? (!step ? p.alive : live && p.alive && (step.k === 'mafia' ? p.role === 'mafia' : p.id === step.p.id)) : p.id === L.who;
+    p.awake = L.steps ? (!step ? p.alive : live && p.alive && (['mafia', 'silencer'].includes(step.k) ? p.role === 'mafia' : p.id === step.p.id)) : p.id === L.who;
   }
   freshSel();
   screen('room');
@@ -156,7 +157,7 @@ function paintCover() {
 
 const JUDGE = {
   mafia: ['صحّي المافيا', 'كلهم بفتحوا عيونهم.'],
-  silencer: ['خلّي مافيا التسكيت صاحي', 'والباقي بناموا. مين بده يسكّت بكرا؟'],
+  silencer: ['المافيا لسا صاحيين', 'اسأل مافيا التسكيت: مين بده يسكّت بكرا؟'],
   doctor: ['صحّي الطبيب', 'مين بده يحمي الليلة؟'],
   detective: ['صحّي الشايب', 'عن مين بسأل؟ جاوبه بإشارة راس، بدون ما تحكي.'],
   sniper: ['صحّي القناص', 'بده يطخ حدا؟ معه رصاصة وحدة للعبة كلها.'],
@@ -279,7 +280,7 @@ function guideHtml() {
   <p>في الحارة مافيا متخبية بين الناس. الصالحين بدهم يكشفوهم، والمافيا بدها تخلّص على الباقي قبل ما تنكشف.</p>
   <details open><summary>كيف بتمشي اللعبة</summary><ol class="steps">
     <li><b>الأدوار:</b> كل واحد بشوف دوره لحاله. ما تفرجوه لحدا.</li>
-    <li><b>الليل:</b> كل الشبابيك بتتسكّر. كل دور بيصحى لحاله، بفتح شباكه وبختار، وبرجع ينام. شيخ المافيا بيقتل، ومافيا التسكيت بسكّت.</li>
+    <li><b>الليل:</b> كل الشبابيك بتتسكّر. كل دور بيصحى لحاله، بفتح شباكه وبختار، وبرجع ينام. المافيا بيصحوا مع بعض: الشيخ بيقتل، والتسكيت بيسكّت، والإكسترا معهم بدون دور.</li>
     <li><b>الصبح:</b> بنعرف مين مات، ومين المافيا سكّتته. أونلاين، اللي مات بشوف كل الأدوار، وممنوع يخبّر.</li>
     <li><b>النقاش:</b> احكوا، اتهموا، ودافعوا عن حالكم. الكذب مسموح.</li>
     <li><b>التصويت:</b> اللي بياخد أكثر أصوات بطلع. التعادل يعني ما حدا بطلع.</li>
@@ -287,7 +288,7 @@ function guideHtml() {
   <details><summary>مين بربح</summary><ul class="plain">
     <li><b>الصالحين:</b> لما ما يضل ولا مافيا.</li>
     <li><b>المافيا:</b> لما يصير عددهم قد الباقيين أو أكثر.</li></ul></details>
-  <details><summary>أدوار المافيا</summary><ul class="roles">${role('mafia', ROLES.mafia)}${Object.entries(KINDS).map(([k, x]) => role(k, x)).join('')}</ul></details>
+  <details><summary>أدوار المافيا</summary><ul class="roles">${Object.entries(KINDS).map(([k, x]) => role(k, x)).join('')}</ul></details>
   <details><summary>أدوار الصالحين</summary><ul class="roles">${town.map((k) => role(k, ROLES[k])).join('')}</ul></details>
   <details><summary>طرق اللعب</summary><ul class="plain">
     <li><b>أونلاين:</b> واحد بفتح غرفة وببعت الكود، وكل واحد بفوت من جهازه.</li>

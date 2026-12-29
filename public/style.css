@@ -250,3 +250,8 @@ details > ul, details > ol { padding-bottom: 14px; }
 .spk .arch { border-color: var(--lamp); outline: 4px solid var(--lamp); transform: scale(1.06); }
 [data-sky=day] .spk .arch { border-color: #1f5a50; outline-color: #1f5a50; }
 .spk .mo { display: none; } .spk .mt { display: inline; }
+/* شريط تطريز فلسطيني: هوية اللعبة */
+.tatreez { display: block; height: 24px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='24' viewBox='0 0 24 12' shape-rendering='crispEdges'%3E%3Cpath fill='%23f6efdf' d='M0 0h24v12H0z'/%3E%3Cpath fill='%23a8272c' d='M0 0h24v1H0zM0 11h24v1H0zM5 2h2v1H5zM4 3h4v1H4zM3 4h2v1H3zM7 4h2v1H7zM2 5h2v2H2zM8 5h2v2H8zM3 7h2v1H3zM7 7h2v1H7zM4 8h4v1H4zM5 9h2v1H5zM17 3h2v1h-2zM16 4h1v1h-1zM19 4h1v1h-1zM15 5h1v2h-1zM20 5h1v2h-1zM16 7h1v1h-1zM19 7h1v1h-1zM17 8h2v1h-2z'/%3E%3Cpath fill='%231f5a50' d='M5 5h2v2H5zM17 5h2v2h-2zM12 5h1v2h-1zM23 5h1v2h-1z'/%3E%3C/svg%3E") center / 48px 24px repeat-x; }
+#house { border-top: 0; }
+#house::before { content: ""; display: block; height: 24px; margin: -18px -10px 14px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='24' viewBox='0 0 24 12' shape-rendering='crispEdges'%3E%3Cpath fill='%23f6efdf' d='M0 0h24v12H0z'/%3E%3Cpath fill='%23a8272c' d='M0 0h24v1H0zM0 11h24v1H0zM5 2h2v1H5zM4 3h4v1H4zM3 4h2v1H3zM7 4h2v1H7zM2 5h2v2H2zM8 5h2v2H8zM3 7h2v1H3zM7 7h2v1H7zM4 8h4v1H4zM5 9h2v1H5zM17 3h2v1h-2zM16 4h1v1h-1zM19 4h1v1h-1zM15 5h1v2h-1zM20 5h1v2h-1zM16 7h1v1h-1zM19 7h1v1h-1zM17 8h2v1h-2z'/%3E%3Cpath fill='%231f5a50' d='M5 5h2v2H5zM17 5h2v2h-2zM12 5h1v2h-1zM23 5h1v2h-1z'/%3E%3C/svg%3E") center / 48px 24px repeat-x; }
+[data-sky=night] #house::before { filter: brightness(.72); }

@@ -113,7 +113,7 @@ const sfx = (() => {
   let turn = 0;
   let nowPlaying = null;
   const load = (n) => {
-    if (!clips.has(n)) clips.set(n, fetch(`/voice/${n}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status))).then((b) => ctx.decodeAudioData(b)).catch(() => { clips.delete(n); return null; }));
+    if (!clips.has(n)) clips.set(n, fetch(`/voice/${n}.mp3?v=2`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status))).then((b) => ctx.decodeAudioData(b)).catch(() => { clips.delete(n); return null; }));
     return clips.get(n);
   };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -135,7 +135,7 @@ const sfx = (() => {
       s.connect(g).connect(out);
       s.start();
       nowPlaying = s;
-      await wait(buf.duration * 1000 + 450);
+      await wait(buf.duration * 1000 + 350);
       if (me !== turn) return;
     }
   }

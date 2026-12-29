@@ -44,11 +44,12 @@ function shuffle(a) {
   return a;
 }
 
-const autoMafia = (n) => (n >= 15 ? 4 : n >= 11 ? 3 : n >= 7 ? 2 : 1);
+const MAX_MAFIA = 3;
+const autoMafia = (n) => (n >= 11 ? 3 : n >= 7 ? 2 : 1);
 
 function composition(n, s) {
   const cap = Math.max(1, Math.ceil(n / 2) - 1);
-  const mafia = Math.min((s.mafia || autoMafia(n)) + (s.kinds?.extra ? 1 : 0), cap);
+  const mafia = Math.min(s.mafia || autoMafia(n), cap, MAX_MAFIA);
   let room = Math.max(0, n - mafia - 1); // دايماً في مواطن واحد عالأقل
   const c = { mafia };
   for (const r of SPECIALS) if (s.roles[r] && room > 0) { c[r] = 1; room--; }
@@ -56,13 +57,11 @@ function composition(n, s) {
   return c;
 }
 
-// أنواع المافيا. الشيخ كلمته بتمشي على شركائه، فبدخل بس لما يكون معه شريك
-const KINDS = ['sheikh', 'silencer', 'extra'];
+// أول واحد شيخ، والثاني تسكيت، والباقي إكسترا
 function mafiaKinds(count, k) {
-  const out = [];
-  if (k.sheikh && count >= 2) out.push('sheikh');
-  if (k.silencer && out.length < count) out.push('silencer');
-  if (k.extra && out.length < count) out.push('extra');
+  const out = ['sheikh'];
+  if (k.silencer && count >= 2) out.push('silencer');
+  while (out.length < count) out.push('extra');
   return out;
 }
 
@@ -78,7 +77,7 @@ class Room {
     this.settings = {
       judge: null, chat: true, voice: true, reveal: true, ghost: true, mafia: 0,
       roles: { doctor: true, detective: true, sniper: true, chief: true, son: true, neighbor: false, mukhtar: false, stubborn: false },
-      kinds: { sheikh: true, silencer: true, extra: false },
+      kinds: { silencer: true },
       theme: 'stone',
       style: 'free', // free: نقاش مفتوح، classic: كلام بالدور ودفاع وتصويت ثاني
       wake: 20, day: 120, // wake: وقت كل دور بالليل
@@ -136,7 +135,7 @@ class Room {
   addBot() {
     const used = new Set([...this.players.values()].map((p) => p.name));
     const name = shuffle(BOT_NAMES.slice()).find((n) => !used.has(n));
-    return name ? this.add(name, true) : { error: 'ما ضل أسماء للاعبين الكمبيوتر.' };
+    return name ? this.add(name, true) : { error: 'ما ضل أسماء.' };
   }
 
   setConnected(p, on) {
@@ -257,9 +256,9 @@ class Room {
     if (s.roles && typeof s.roles === 'object') for (const r of SPECIALS) if (typeof s.roles[r] === 'boolean') c.roles[r] = s.roles[r];
     if (THEMES.includes(s.theme)) c.theme = s.theme;
     this.trim();
-    if (s.kinds && typeof s.kinds === 'object') for (const k of KINDS) if (typeof s.kinds[k] === 'boolean') c.kinds[k] = s.kinds[k];
-    c.mafia = clampInt(s.mafia, 0, 5, c.mafia);
-    c.wake = clampInt(s.wake, 10, 60, c.wake);
+    if (s.kinds && typeof s.kinds === 'object') if (typeof s.kinds.silencer === 'boolean') c.kinds.silencer = s.kinds.silencer;
+    c.mafia = clampInt(s.mafia, 0, MAX_MAFIA, c.mafia);
+    c.wake = clampInt(s.wake, 15, 60, c.wake);
     c.day = clampInt(s.day, 30, 600, c.day);
     c.vote = clampInt(s.vote, 15, 120, c.vote);
     c.turn = clampInt(s.turn, 15, 180, c.turn);
@@ -420,7 +419,7 @@ class Room {
   // ---------- الليل ----------
   nightSteps() {
     const has = (f) => this.seats().some(f);
-    return ['mafia', has((p) => p.sub === 'silencer') && 'silencer', ...['doctor', 'detective', 'sniper', 'neighbor'].map((r) => has((p) => p.role === r) && r)].filter(Boolean);
+    return ['mafia', ...['doctor', 'detective', 'sniper', 'neighbor'].map((r) => has((p) => p.role === r) && r)].filter(Boolean);
   }
 
   // القتل على الشيخ. إذا مات أو مش موجود، بستلم مافيا عادي، وآخر إشي مافيا التسكيت
@@ -433,7 +432,7 @@ class Room {
   actor() {
     const k = this.steps?.[this.step];
     if (!k) return null;
-    const p = k === 'mafia' ? this.killer() : this.alive().find((x) => (k === 'silencer' ? x.sub === k : x.role === k && (k !== 'sniper' || x.bullet)));
+    const p = k === 'mafia' ? this.killer() : this.alive().find((x) => x.role === k && (k !== 'sniper' || x.bullet));
     return p?.connected ? p : null;
   }
 
@@ -445,7 +444,7 @@ class Room {
 
   stepMs() {
     const k = this.steps[this.step];
-    return (this.actor() ? (this.settings.wake + (k === 'mafia' ? 10 : 0)) * 1000 : (k === 'mafia' ? 14000 : 8000) + randomInt(4000)) * this.speed;
+    return (this.actor() ? (this.settings.wake + (k === 'mafia' ? 10 : 0)) * 1000 : (k === 'mafia' ? 19000 : 9500) + randomInt(4000)) * this.speed;
   }
 
   nextStep() {
@@ -467,9 +466,10 @@ class Room {
     const now = (k) => !this.steps || this.steps[this.step] === k;
     const rest = this.steps ? null : 'idle';
     if (p.role === 'mafia') {
-      const both = p.sub === 'silencer' && !this.steps && this.killPick !== undefined;
-      if (this.killer() === p && now('mafia') && !both) return 'kill';
-      return p.sub === 'silencer' && now('silencer') ? 'hush' : rest;
+      if (!now('mafia')) return null;
+      const both = p.sub === 'silencer' && this.killPick !== undefined; // إذا ضل لحاله: بيقتل وبعدها بيسكّت
+      if (this.killer() === p && !both) return 'kill';
+      return p.sub === 'silencer' ? 'hush' : rest;
     }
     if (p.role === 'sniper' && !p.bullet) return rest;
     if (['doctor', 'detective', 'sniper', 'neighbor'].includes(p.role)) return now(p.role) ? p.role : null;
@@ -511,10 +511,13 @@ class Room {
     let done = false;
     if (this.phase === 'night') {
       const a = this.steps && this.actor();
-      const task = a && this.taskOf(a);
-      if (!task || this.pickOf(a, task) === undefined) return;
+      if (!a) return;
+      const task = this.taskOf(a);
+      // بدور المافيا منستنى الشيخ والتسكيت سوا
+      const waitFor = this.alive().filter((p) => p.connected && !['idle', null].includes(this.taskOf(p)));
+      if (waitFor.some((p) => this.pickOf(p, this.taskOf(p)) === undefined)) return;
       // منخلي المعلّق يخلص جملته، والشايب يلحق يقرا الجواب
-      const least = this.stepAt + (this.step === 0 ? 13500 : 6500) * this.speed - Date.now();
+      const least = this.stepAt + (this.step === 0 ? 18500 : 8800) * this.speed - Date.now();
       const rest = Math.max((task === 'detective' ? 4500 : 2000) * this.speed, least);
       if (this.deadline - Date.now() > rest) this.arm(rest);
       return;
@@ -646,11 +649,11 @@ class Room {
     return m >= a.length - m ? 'mafia' : null;
   }
 
-  // ---------- لاعبين الكمبيوتر ----------
+  // ---------- لاعبين آليين (للاختبارات بس، مش موجودين باللعبة) ----------
   scheduleBots() {
     if (!['night', 'vote', 'pull'].includes(this.phase)) return;
     const id = this.phaseId;
-    const movers = this.phase === 'pull' ? [this.players.get(this.puller)] : this.phase === 'night' ? [this.actor()].filter(Boolean) : this.alive();
+    const movers = this.phase === 'pull' ? [this.players.get(this.puller)] : this.phase === 'night' ? (this.actor() ? this.alive().filter((p) => this.taskOf(p)) : []) : this.alive();
     for (const b of movers) {
       if (!b.bot) continue;
       const t = setTimeout(() => {
@@ -668,7 +671,10 @@ class Room {
       if (b.role === 'sniper' && b.bullet && (this.round === 1 || randomInt(3))) return this.act(b, null);
       const opts = this.alive().filter((p) => this.canAct(b, p.id));
       const fresh = opts.filter((p) => !b.notes.some((n) => n.id === p.id));
-      return this.act(b, opts.length ? pick(fresh.length ? fresh : opts).id : null);
+      const was = this.taskOf(b);
+      this.act(b, opts.length ? pick(fresh.length ? fresh : opts).id : null);
+      if (this.phase === 'night' && was === 'kill' && this.taskOf(b) === 'hush') this.botMove(b);
+      return;
     }
     if (this.final) {
       const c = this.accused.filter((id) => id !== b.id && this.players.get(id)?.alive && !(b.role === 'mafia' && this.players.get(id).role === 'mafia'));
@@ -764,7 +770,7 @@ class Room {
         if (showVotes && this.votes.has(p.id)) { o.voted = true; o.vote = this.votes.get(p.id); }
         return o;
       }),
-      hush: night && me.role === 'narrator' ? this.hushPick : undefined, killed: night && me.role === 'narrator' ? this.killPick : undefined,
+      hush: night && (me.role === 'narrator' || (me.role === 'mafia' && this.isAwake(me))) ? this.hushPick : undefined, killed: night && me.role === 'narrator' ? this.killPick : undefined,
       report: this.report, winner: over ? this.winner : null, log: over ? this.log : null,
       comp: this.phase === 'lobby' ? composition(Math.max(MIN_PLAYERS, lobbyCount), this.settings) : null,
       kinds: this.phase === 'lobby' ? mafiaKinds(composition(Math.max(MIN_PLAYERS, lobbyCount), this.settings).mafia, this.settings.kinds) : null,

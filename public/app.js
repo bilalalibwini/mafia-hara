@@ -23,9 +23,9 @@ const ROLES = {
   narrator: { n: 'الحكم', d: 'بتشوف كل الأدوار وبتنقل اللعبة من مرحلة لمرحلة.', i: '<path d="M33 7a18 18 0 1 0 9 26A15 15 0 0 1 33 7z"/>' },
 };
 const KINDS = {
-  sheikh: { n: 'شيخ المافيا', d: 'إنت كبيرهم، والقتل عليك لحالك: كل ليلة بتختار الضحية. انتبه من الشايب، لأنه بكشفك.', i: '<path d="M10 24c0-20 28-20 28 0v8H10z"/><path d="M8 18q16-9 32 0M8 23q16-9 32 0M17 34q7 12 14 0"/>' },
-  silencer: { n: 'مافيا التسكيت', d: 'كل ليلة بتسكّت واحد: ما بقدر يحكي ولا يكتب كل النهار. القتل على الشيخ، إلا إذا ضليت لحالك.', i: '<path d="M8 10h32v22H22l-9 8v-8H8zM16 15l16 12M32 15L16 27"/>' },
-  extra: { n: 'مافيا إكسترا', d: 'إنت مافيا زيادة عن العدد العادي. ما إلك قدرة خاصة، بس صوتك مع العصابة.', i: '<path d="M2 32h30M8 31l3-14c4 3 9 3 14 0l3 14M39 12v14M32 19h14"/>' },
+  sheikh: { n: 'شيخ المافيا', d: 'إنت كبيرهم، والقتل عليك لحالك: كل ليلة بتختار الضحية وشركاؤك صاحيين معك. انتبه من الشايب، لأنه بكشفك.', i: '<path d="M10 24c0-20 28-20 28 0v8H10z"/><path d="M8 18q16-9 32 0M8 23q16-9 32 0M17 34q7 12 14 0"/>' },
+  silencer: { n: 'مافيا التسكيت', d: 'كل ليلة بتصحى مع المافيا وبتسكّت واحد: ما بقدر يحكي ولا يكتب كل النهار.', i: '<path d="M8 10h32v22H22l-9 8v-8H8zM16 15l16 12M32 15L16 27"/>' },
+  extra: { n: 'مافيا إكسترا', d: 'بتصحى مع المافيا وبتعرفهم، بس ما بتختار إشي بالليل. شغلك بالنهار: دافع عنهم وشتّت الشك. إذا مات الشيخ، القتل بصير عليك.', i: '<path d="M2 32h30M8 31l3-14c4 3 9 3 14 0l3 14M39 12v14M32 19h14"/>' },
 };
 const info = (p) => KINDS[p.sub] || ROLES[p.role];
 // أدوار بتختلف بالطريقة الكلاسيكية
@@ -225,7 +225,7 @@ function words() {
   if (phase === 'night') {
     if (nar) return [`دور ${stepName()}`, S.step.live ? 'استنى الاختيار، وبعدها انقل للي بعده.' : 'ما حدا صاحي بهالدور. استنى شوي وانقل، عشان ما ينكشف إشي.'];
     if (!me.alive) return [`دور ${stepName()}`, S.settings.ghost ? 'إنت ميت، وبتشوف كل الأدوار. ما تخبّر العايشين.' : 'إنت ميت. احكي مع الأموات بالشات.'];
-    if (!me.task && P(me.id).awake) return ['المافيا صاحيين', `${name(S.killer)} هو اللي بختار الضحية. ساعدوه بالشات.`];
+    if (!me.task && P(me.id).awake) return ['المافيا صاحيين', `${name(S.killer)} بيقتل${S.players.some((p) => p.sub === 'silencer' && p.alive) ? '، ومافيا التسكيت بيسكّت' : ''}. إنت معهم بالشات.`];
     if (!me.task) return ['غمّض عيونك', `هلأ دور ${stepName()}.`];
     if (me.task === 'hush') return ['مين بدك تسكّت؟', `بكرا ما بقدر يحكي ولا يكتب، بس بقدر يصوّت.${me.lastHush && P(me.lastHush)?.alive ? ` ${name(me.lastHush)} كان ساكت اليوم، فما بزبط.` : ''}`];
     if (me.task === 'idle') return ['مين شاكك فيه؟', 'اختيارك ما بأثر على إشي. الكل بختار حدا عشان ما ينكشف مين صاحي.'];
@@ -313,9 +313,10 @@ function windows() {
     if (phase === 'night' && S.kill === id && P(me.id)?.awake) n = '✕';
     el.children[1].textContent = n || '';
     el.children[2].textContent = p.name;
+    const plan = phase === 'night' && me.role === 'mafia' && P(me.id)?.awake ? [S.kill === id && 'الضحية', S.hush === id && 'رح يسكت'].filter(Boolean).join('، ') : '';
     const mum = S.silenced === id && p.alive && phase !== 'ended';
     const peek = L && !L.steps && p.alive && phase !== 'ended'; // الجوال بالنص: ما بنكتب دور حدا عايش
-    const tag = p.left ? 'غادر' : mum ? (id === me.id ? 'إنت، ساكت' : 'ساكت اليوم') : p.role && !peek && (id !== me.id || L?.steps || phase === 'ended') ? info(p).n : id === me.id && !L?.steps ? 'إنت' : !p.on && !p.bot ? 'فصل' : phase === 'lobby' ? (id === S.hostId ? 'صاحب الغرفة' : p.bot ? 'كمبيوتر' : '') : p.voted && phase === 'vote' ? 'صوّت' : p.alive ? '' : 'مات';
+    const tag = p.left ? 'غادر' : plan ? plan : mum ? (id === me.id ? 'إنت، ساكت' : 'ساكت اليوم') : p.role && !peek && (id !== me.id || L?.steps || phase === 'ended') ? info(p).n : id === me.id && !L?.steps ? 'إنت' : !p.on && !p.bot ? 'فصل' : phase === 'lobby' ? (id === S.hostId ? 'صاحب الغرفة' : '') : p.voted && phase === 'vote' ? 'صوّت' : p.alive ? '' : 'مات';
     el.children[3].textContent = tag;
     el.children[3].classList.toggle('bad', p.role === 'mafia' && tag === info(p).n);
     el.setAttribute('aria-label', [p.name, tag, n && n + ' أصوات'].filter(Boolean).join('، '));
@@ -337,7 +338,7 @@ function actions() {
   if (phase === 'lobby') {
     if (!isHost()) return btn('share', 'ابعت رابط الغرفة') + btn('looks', 'غيّر شخصيتك');
     if (picked) return btn('kick', `طلّع ${who} من الغرفة`, 'red') + btn('unpick', 'خليه');
-    return btn('start', 'ابدأ اللعبة', 'main', S.count < S.min ? 'disabled' : '') + btn('share', 'ابعت الرابط') + btn('bot', 'ضيف لاعب كمبيوتر') + btn('looks', 'غيّر شخصيتك');
+    return btn('start', 'ابدأ اللعبة', 'main', S.count < S.min ? 'disabled' : '') + btn('share', 'ابعت الرابط') + btn('looks', 'غيّر شخصيتك');
   }
   if (phase === 'reveal' && me.role !== 'narrator') return card();
   if (phase === 'ended') return isHost() ? btn('reset', 'لعبة جديدة بنفس الغرفة', 'main') : '<p class="note">بنستنى صاحب الغرفة يفتح لعبة جديدة.</p>';
@@ -384,10 +385,10 @@ function lobby() {
   return `<h3>الأدوار ${S.count < S.min ? `(لو كنتوا ${S.min})` : ''}</h3><ul class="comp">${comp}</ul>
   <div class="sets">
     ${BASE.map((r) => check('role.' + r, ROLES[r].n, s.roles[r])).join('')}
-    <label class="row"><span>عدد المافيا</span>${opts('mafia', [[0, 'حسب العدد'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']])}</label>
-    ${Object.keys(KINDS).map((k) => check('kind.' + k, KINDS[k].n, s.kinds[k])).join('')}
+    <label class="row"><span>عدد المافيا</span>${opts('mafia', [[0, 'حسب العدد'], [1, '1'], [2, '2'], [3, '3']])}</label>
+    ${check('kind.silencer', KINDS.silencer.n, s.kinds.silencer)}
   </div>
-  <p class="note">شيخ المافيا بدخل لما يكون في اثنين مافيا أو أكثر. الإكسترا بزيد العدد واحد إذا كان عددكم بسمح.</p>
+  <p class="note">أكثر إشي 3 مافيا: الشيخ بيقتل، والتسكيت بيسكّت، والإكسترا معهم بدون دور بالليل.</p>
   ${extras()}
   <h3>طريقة اللعب</h3>
   <div class="sets">
@@ -522,7 +523,6 @@ const doIt = {
   unpick() { sel = null; render(); },
   kick() { send({ t: 'kick', id: sel }); sel = null; },
   start() { sfx.play('ok'); send({ t: 'start' }); },
-  bot: () => send({ t: 'bot' }),
   next: () => send({ t: 'next' }),
   reset: () => send({ t: 'reset' }),
   ready: () => send({ t: 'ready' }),
@@ -537,7 +537,7 @@ const doIt = {
   novote() { sel = null; send({ t: 'vote', id: null }); render(); },
   async share() {
     const url = `${location.origin}/?r=${S.code}`;
-    if (navigator.share && matchMedia('(pointer: coarse)').matches) return navigator.share({ title: 'مافيا الحارة', text: `تعال العب مافيا معنا. كود الغرفة ${S.code}`, url }).catch(() => {});
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) return navigator.share({ title: 'مافيا فلسطين', text: `تعال العب مافيا معنا. كود الغرفة ${S.code}`, url }).catch(() => {});
     try { await navigator.clipboard.writeText(url); toast('انتسخ الرابط.'); } catch { toast(url); }
   },
   chat() { document.body.classList.toggle('chatOpen'); unread = 0; dock(); $('msgs').scrollTop = 1e9; if (wide.matches) $('text').focus(); },
@@ -583,18 +583,19 @@ document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-ho
 
 // ---------- المعلّق ----------
 // بنادي على كل الأدوار اللي باللعبة، حتى لو صاحب الدور مات، عشان ما ينكشف إشي
-const hasSheikh = () => {
-  const c = Engine.composition(S.players.filter((p) => p.role !== 'narrator').length, S.settings);
-  return Engine.mafiaKinds(c.mafia, S.settings.kinds).includes('sheikh');
-};
-const nightClips = (first, prev, k) => [...(first ? ['night'] : [prev === 'mafia' ? 'sleepall' : 'sleep']), ...(k ? [k] : []), ...(k === 'mafia' && hasSheikh() ? ['sheikh'] : [])];
+const hasSilencer = () => Engine.mafiaKinds(Engine.composition(S.players.filter((p) => p.role !== 'narrator').length, S.settings).mafia, S.settings.kinds).includes('silencer');
+// كل دور: بنيّم اللي قبله، وبصحّي اللي عليه
+const nightClips = (first, prev, k) => (k === 'silencer' ? ['silencer'] : [
+  first ? (S.round > 1 ? 'night2' : 'night') : `${prev === 'silencer' ? 'mafia' : prev}_s`,
+  ...(k === 'mafia' ? ['mafia', 'sheikh', ...(!L && hasSilencer() ? ['silencer'] : [])] : k ? [k] : []),
+]);
 function announce() {
   const later = S.phase === 'night' && S.step?.i > 0;
   if (later) sfx.play('flip'); else sfx.phase(S);
   const r = S.report;
   const list = {
-    reveal: ['reveal'], night: S.step ? nightClips(!later, S.step.prev, S.step.k) : ['night'], day: ['day'], talk: S.turn.i === 1 ? ['talk'] : null, defend: ['defend'], vote: [S.final ? 'final' : 'vote'], pull: ['son'],
-    dawn: r && [r.deaths?.length ? 'dead' : 'safe', S.silenced && 'mute'],
+    reveal: ['reveal'], night: S.step ? nightClips(!later, S.step.prev, S.step.k) : [S.round > 1 ? 'night2' : 'night'], day: ['day'], talk: S.turn.i === 1 ? ['talk'] : null, defend: ['defend'], vote: [S.final ? 'final' : 'vote'], pull: ['son'],
+    dawn: r && [(r.deaths?.length ? 'dead' : 'safe') + (S.round % 2 ? '' : '2'), S.silenced && 'mute'],
     verdict: r && [r.pulled ? 'pulled' : r.out ? 'out' : 'none'],
     ended: [S.winner === 'mafia' ? 'mafiawin' : 'town'],
   }[S.phase];

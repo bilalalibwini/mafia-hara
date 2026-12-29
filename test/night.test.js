@@ -15,19 +15,24 @@ const open = (r, me) => r.view(me).players.filter((p) => p.awake).map((p) => p.i
 
 test('كل دور بيصحى لحاله، وما حدا بشوف شباك مفتوح مش إله', () => {
   const { r, ps: [boss, hush, plain, doc, det, cit, cit2] } = game(['mafia:sheikh', 'mafia:silencer', 'mafia', 'doctor', 'detective', 'citizen', 'citizen', 'citizen']);
-  assert.deepEqual(r.steps, ['mafia', 'silencer', 'doctor', 'detective']);
+  assert.deepEqual(r.steps, ['mafia', 'doctor', 'detective']);
   assert.deepEqual(open(r, plain), [boss.id, hush.id, plain.id].sort());
   assert.deepEqual(open(r, cit), []);
   assert.equal(r.view(cit).left, null); // الوقت ما بكشف إذا في حدا صاحي
-  r.act(plain, cit.id); r.act(hush, cit.id); r.act(doc, cit.id); // مش دورهم
-  assert.equal(r.killPick, undefined); assert.equal(r.hushPick, undefined); assert.equal(r.actions.size, 0);
+  r.act(plain, cit.id); r.act(doc, cit.id); // الإكسترا ما إله دور، والطبيب لسا نايم
+  assert.equal(r.killPick, undefined); assert.equal(r.actions.size, 0);
+  assert.equal(r.taskOf(plain), null);
   assert.equal(r.channel(plain), 'mafia');
-  r.act(boss, cit.id); r.next();
-  assert.deepEqual(open(r, hush), [hush.id]);
+  r.act(boss, cit.id);
+  assert.ok(r.deadline - Date.now() > 25000); // لسا بنستنى التسكيت
+  r.act(hush, cit2.id);
+  assert.ok(r.deadline - Date.now() < 19000);
+  assert.equal(r.killPick, cit.id); assert.equal(r.hushPick, cit2.id);
+  assert.equal(r.view(plain).hush, cit2.id);
+  assert.equal(r.view(cit).hush, undefined);
+  r.next();
   assert.deepEqual(open(r, boss), []);
   assert.equal(r.channel(boss), null);
-  r.act(boss, cit2.id); assert.equal(r.killPick, cit.id);
-  r.act(hush, cit2.id); r.next();
   assert.deepEqual(open(r, doc), [doc.id]);
   r.act(doc, null); r.next();
   r.act(det, boss.id); assert.equal(det.notes[0].mafia, true); r.next();
@@ -42,7 +47,7 @@ test('إذا مات الشيخ بستلم مافيا عادي، والتسكيت
   assert.equal(r.killer(), boss);
   boss.alive = false; assert.equal(r.killer(), plain);
   plain.alive = false; assert.equal(r.killer(), hush);
-  r.act(hush, cit.id); r.next(); r.act(hush, cit.id);
+  r.act(hush, cit.id); r.act(hush, cit.id);
   assert.equal(r.killPick, cit.id); assert.equal(r.hushPick, cit.id);
   r.destroy();
 });
