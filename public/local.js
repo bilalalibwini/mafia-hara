@@ -98,7 +98,7 @@ function onPhase() {
   if (r.phase === 'night') {
     if (L.judge) {
       const has = (f) => seats().find(f);
-      L.steps = [{ k: 'mafia', p: has((p) => p.role === 'mafia' && p.alive) }, { k: 'silencer', p: has((p) => p.sub === 'silencer') }, ...['doctor', 'detective', 'sniper'].map((k) => ({ k, p: has((p) => p.role === k) }))].filter((s) => s.p);
+      L.steps = [{ k: 'mafia', p: r.killer() }, { k: 'silencer', p: has((p) => p.sub === 'silencer') }, ...['doctor', 'detective', 'sniper'].map((k) => ({ k, p: has((p) => p.role === k) }))].filter((s) => s.p);
       L.step = 0;
     } else { L.queue = r.alive().map((p) => p.id); nextTurn(); }
   }
@@ -110,12 +110,18 @@ function refresh() {
   const fresh = L.phaseId !== r.phaseId;
   if (fresh) onPhase();
   const step = L.steps && L.steps[L.step];
-  const live = step && step.p.alive && !(step.k === 'sniper' && !step.p.bullet && !step.used);
+  const live = stepLive();
   const me = step ? (live ? step.p : WATCHER) : L.who && !L.covered ? cur() : WATCHER;
   S = r.view(me);
   S.local = true;
   if (L.steps) S.players = r.view(L.judge).players; // الكل مغمض، والحكم بشوف الأدوار
-  for (const p of S.players) { delete p.voted; delete p.vote; if (L.judge) { delete p.acted; delete p.target; } }
+  for (const p of S.players) {
+    delete p.voted;
+    delete p.vote;
+    // الشباك المفتوح: اللي عليه الدور، ولما يخلصوا الأدوار بيفتحوا كلهم
+    p.awake = L.steps ? (!step ? p.alive : live && p.alive && (step.k === 'mafia' ? p.role === 'mafia' : p.id === step.p.id)) : p.id === L.who;
+  }
+  freshSel();
   screen('room');
   render();
   paintCover();
@@ -128,8 +134,8 @@ function refresh() {
   if (L.steps && L.said !== `${r.phaseId}.${L.step}`) {
     L.said = `${r.phaseId}.${L.step}`;
     const s = L.steps[L.step];
-    const sheikh = seats().some((p) => p.sub === 'sheikh');
-    const list = [...(L.step === 0 ? ['night'] : [L.steps[L.step - 1].k === 'mafia' ? 'sleepall' : 'sleep']), ...(s ? [s.k, ...(s.k === 'mafia' && sheikh ? ['sheikh'] : [])] : [])];
+    const list = nightClips(L.step === 0, L.steps[L.step - 1]?.k, s?.k);
+    if (L.step) sfx.play('flip');
     if (speak) sfx.talk(list, L.step === 0 ? 1800 : 250);
   }
 }
@@ -149,7 +155,7 @@ function paintCover() {
 }
 
 const JUDGE = {
-  mafia: ['صحّي المافيا', 'كلهم سوا. اسألهم مين الضحية، واضغط على شباكه.'],
+  mafia: ['صحّي المافيا', 'كلهم بفتحوا عيونهم.'],
   silencer: ['خلّي مافيا التسكيت صاحي', 'والباقي بناموا. مين بده يسكّت بكرا؟'],
   doctor: ['صحّي الطبيب', 'مين بده يحمي الليلة؟'],
   detective: ['صحّي الشايب', 'عن مين بسأل؟ جاوبه بإشارة راس، بدون ما تحكي.'],
@@ -163,8 +169,10 @@ function localWords() {
     const s = L.steps[L.step];
     if (!s) return ['خلص الليل', 'خلّي الكل يفتّح عيونه، وبعدها طلّع الصبح.'];
     if (!stepLive()) return [`نادي على ${(KINDS[s.k] || ROLES[s.k]).n}`, s.p.alive ? 'خلصت رصاصته. ناديه عادي، استنى شوي وكمّل.' : 'هو ميت، بس ناديه وكأنه عايش عشان ما حدا يعرف. استنى شوي وكمّل.'];
+    if (s.k === 'mafia') return [JUDGE.mafia[0], `${JUDGE.mafia[1]} ${esc(s.p.name)}${s.p.sub === 'sheikh' ? '، شيخ المافيا،' : ''} هو اللي بختار الضحية.`];
     return JUDGE[s.k];
   }
+  if (phase === 'night' && !S.me.role) return ['الحارة نايمة', '']; // الشاشة مغطاة
   if (phase === 'day') { const q = S.silenced ? `${name(S.silenced)} ساكت اليوم، بس بصوّت.` : 'لما تخلصوا نقاش، ابدأوا التصويت.'; return ['احكوا. مين المافيا؟', q]; }
   const crownNote = classic() && seats().some((p) => p.role === 'chief') ? ' إذا زعيم الصالحين كشف حاله، احسبوا صوته بثلاثة.' : '';
   if (phase === 'talk' || phase === 'defend') return [phase === 'talk' ? `${name(S.speaker)} بحكي` : `${name(S.speaker)} بدافع عن حاله`, `الباقي ساكتين.${S.nextUp ? ` بعده ${name(S.nextUp)}.` : ''}${S.silenced ? ` ${name(S.silenced)} المافيا سكّتته.` : ''}`];
@@ -192,8 +200,8 @@ function localActions() {
       return null;
     }
     const last = me.role === 'detective' && me.notes.find((n) => n.round === S.round);
-    if (me.acted && !hushing() && (last || sel === me.target)) {
-      const said1 = last ? `<p class="note big ${last.mafia ? 'bad' : ''}">${esc(name(last.id))} ${said(last)}</p>` : `<p class="note">${me.target ? `اخترت ${me.target === me.id ? 'حالك' : esc(name(me.target))}.` : 'ما اخترت حدا.'}${me.hush ? ` ورح يسكت ${esc(name(me.hush))}.` : ''}</p>`;
+    if (me.done && (last || sel === me.target)) {
+      const said1 = last ? `<p class="note big ${last.mafia ? 'bad' : ''}">${esc(name(last.id))} ${said(last)}</p>` : `<p class="note">${me.target ? `اخترت ${me.target === me.id ? 'حالك' : esc(name(me.target))}.` : 'ما اخترت حدا.'}</p>`;
       return said1 + btn('localDone', 'خلصت، خبّي الشاشة', 'main');
     }
     return null;
@@ -213,14 +221,10 @@ function localDock() {
 }
 
 function localSend(o) {
-  const id = o.id ?? null;
-  if (o.t !== 'act' && o.t !== 'hush') return;
-  if (!L.steps) { if (o.t === 'act') L.room.act(cur(), id); else L.room.hush(cur(), id); return; }
-  const s = L.steps[L.step];
-  if (o.t === 'hush') L.room.hush(s.p, id);
-  else if (s.k === 'mafia') for (const m of L.room.alive().filter((p) => p.role === 'mafia')) L.room.act(m, id);
-  else L.room.act(s.p, id);
-  if (!(s.k === 'detective' && id)) doIt.localStep();
+  if (o.t !== 'act') return;
+  const s = L.steps?.[L.step];
+  L.room.act(s ? s.p : cur(), o.id ?? null);
+  if (s && !(s.k === 'detective' && o.id)) doIt.localStep();
 }
 
 function localClose() {
@@ -275,7 +279,7 @@ function guideHtml() {
   <p>في الحارة مافيا متخبية بين الناس. الصالحين بدهم يكشفوهم، والمافيا بدها تخلّص على الباقي قبل ما تنكشف.</p>
   <details open><summary>كيف بتمشي اللعبة</summary><ol class="steps">
     <li><b>الأدوار:</b> كل واحد بشوف دوره لحاله. ما تفرجوه لحدا.</li>
-    <li><b>الليل:</b> المافيا بتختار ضحية، وأصحاب الأدوار بستعملوا قدراتهم. الكل بختار حدا عشان ما ينكشف مين إله دور.</li>
+    <li><b>الليل:</b> كل الشبابيك بتتسكّر. كل دور بيصحى لحاله، بفتح شباكه وبختار، وبرجع ينام. شيخ المافيا بيقتل، ومافيا التسكيت بسكّت.</li>
     <li><b>الصبح:</b> بنعرف مين مات، ومين المافيا سكّتته. أونلاين، اللي مات بشوف كل الأدوار، وممنوع يخبّر.</li>
     <li><b>النقاش:</b> احكوا، اتهموا، ودافعوا عن حالكم. الكذب مسموح.</li>
     <li><b>التصويت:</b> اللي بياخد أكثر أصوات بطلع. التعادل يعني ما حدا بطلع.</li>

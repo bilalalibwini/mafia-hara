@@ -6,6 +6,7 @@ const { Room, composition, mafiaKinds } = require('../game');
 function game(list) {
   const r = new Room('1');
   const ps = list.map((_, i) => r.add('ل' + i).player);
+  r.local = true; // الليل دفعة وحدة، بدون أدوار ورا بعض
   r.start(ps[0]);
   ps.forEach((p, i) => { const [role, sub] = list[i].split(':'); Object.assign(p, { role, sub: sub || null, alive: true, bullet: false, shield: false }); });
   r.next();
@@ -40,9 +41,9 @@ test('المسكّت ما بحكي بالنهار بس بصوّت، ومش يو�
   const [m, m2, a, b] = ps;
   r.onChat = (x) => { if (!x.sys) said.push(x.name); };
   for (const p of [m, a, b]) r.setVoice(p, true);
-  r.hush(m2, a.id); assert.equal(r.hushPick, undefined);
-  r.hush(m, m2.id); assert.equal(r.hushPick, undefined);
-  r.hush(m, a.id);
+  r.act(m2, null); assert.equal(r.hushPick, undefined);
+  r.act(m, m2.id); assert.equal(r.hushPick, undefined);
+  r.act(m, a.id);
   assert.equal(r.view(b).silenced, null); // ما بنكشف قبل الصبح
   r.next(); r.next();
   assert.equal(r.phase, 'day');
@@ -54,8 +55,8 @@ test('المسكّت ما بحكي بالنهار بس بصوّت، ومش يو�
   r.next(); r.vote(a, m.id); assert.equal(r.votes.get(a.id), m.id);
   r.votes.clear(); r.next(); r.next();
   assert.equal(r.silenced, null);
-  r.hush(m, a.id); assert.equal(r.hushPick, undefined);
-  r.hush(m, b.id); r.act(m, b.id); r.act(m2, b.id); r.next();
+  r.act(m, a.id); assert.equal(r.hushPick, undefined);
+  r.act(m, b.id); r.act(m, b.id); r.act(m2, b.id); r.next();
   assert.equal(r.silenced, null); // مات، فما في داعي يسكت
   r.destroy();
 });

@@ -166,7 +166,6 @@ function createHub(vars) {
     reset(ws, r, p) { r.room.reset(p); },
     act(ws, r, p, m) { r.room.act(p, target(m.id)); },
     look(ws, r, p, m) { r.room.setLook(p, m.n); },
-    hush(ws, r, p, m) { r.room.hush(p, target(m.id)); },
     vote(ws, r, p, m) { r.room.vote(p, target(m.id)); },
     done(ws, r, p) { r.room.doneTalking(p); },
     crown(ws, r, p) { r.room.crown(p); },

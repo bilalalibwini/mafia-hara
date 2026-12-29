@@ -81,7 +81,8 @@ class Room {
       kinds: { sheikh: true, silencer: true, extra: false },
       theme: 'stone',
       style: 'free', // free: نقاش مفتوح، classic: كلام بالدور ودفاع وتصويت ثاني
-      night: 45, day: 120, vote: 45, turn: 60,
+      wake: 20, day: 120, // wake: وقت كل دور بالليل
+      vote: 45, turn: 60,
     };
     this.phase = 'lobby';
     this.phaseId = 0;
@@ -91,7 +92,10 @@ class Room {
     this.timer = null;
     this.actions = new Map();
     this.votes = new Map();
-    this.hushPick = undefined; // اختيار مافيا التسكيت الليلة
+    this.killPick = undefined; // undefined: لسا ما اختار، null: تخطّى
+    this.hushPick = undefined;
+    this.steps = null;         // أدوار الليل ورا بعض
+    this.step = 0;
     this.silenced = null;      // مين ساكت بالنهار
     this.ready = new Set();
     this.speaker = null;   // مين بحكي هلأ (الكلاسيكية)
@@ -181,6 +185,7 @@ class Room {
         this.votes.delete(p.id);
         for (const [k, v] of this.votes) if (v === p.id) this.votes.delete(k);
         for (const [k, v] of this.actions) if (v === p.id) this.actions.delete(k);
+        if (this.killPick === p.id) this.killPick = undefined;
         const w = this.checkWin();
         if (w && !this.winner && !this.puller) this.end(w);
         else if (this.speaker === p.id) this.next();
@@ -254,7 +259,7 @@ class Room {
     this.trim();
     if (s.kinds && typeof s.kinds === 'object') for (const k of KINDS) if (typeof s.kinds[k] === 'boolean') c.kinds[k] = s.kinds[k];
     c.mafia = clampInt(s.mafia, 0, 5, c.mafia);
-    c.night = clampInt(s.night, 15, 120, c.night);
+    c.wake = clampInt(s.wake, 10, 60, c.wake);
     c.day = clampInt(s.day, 30, 600, c.day);
     c.vote = clampInt(s.vote, 15, 120, c.vote);
     c.turn = clampInt(s.turn, 15, 180, c.turn);
@@ -292,7 +297,7 @@ class Room {
 
   duration(phase) {
     const s = this.settings;
-    return { reveal: 10, night: s.night, dawn: 8, day: s.day, vote: s.vote, pull: 25, talk: s.turn, defend: 30, verdict: 8 }[phase] * 1000 * this.speed;
+    return { reveal: 10, night: s.wake, dawn: 8, day: s.day, vote: s.vote, pull: 25, talk: s.turn, defend: 30, verdict: 8 }[phase] * 1000 * this.speed;
   }
 
   arm(ms) {
@@ -309,14 +314,17 @@ class Room {
     this.botTimers.clear();
     this.deadline = null;
     this.phase = phase;
-    if (phase === 'night') { this.round++; this.actions.clear(); this.report = null; this.hushPick = undefined; this.silenced = null; }
+    if (phase === 'night') { this.round++; this.actions.clear(); this.report = null; this.killPick = this.hushPick = undefined; this.silenced = null; }
+    this.steps = phase === 'night' && !this.local ? this.nightSteps() : null;
+    this.step = 0;
+    this.stepAt = Date.now();
     if (phase === 'day') this.ready.clear();
     if (phase === 'vote') this.votes.clear();
     if (phase !== 'talk' && phase !== 'defend') this.speaker = null;
     if (phase === 'night') { this.accused = []; this.final = false; this.puller = null; }
     if (phase !== 'ended' && phase !== 'lobby') {
       if (this.auto) {
-        let d = this.duration(phase);
+        let d = this.steps ? this.stepMs() : this.duration(phase);
         if (phase === 'day' && !this.alive().some((p) => !p.bot)) d = 4000 * this.speed;
         this.arm(d);
       } else if (this.speaker) this.arm(this.duration(phase)); // وقت الكلام محسوب حتى مع حكم
@@ -328,7 +336,7 @@ class Room {
   next() {
     switch (this.phase) {
       case 'reveal': return this.enter('night');
-      case 'night': return this.resolveNight();
+      case 'night': return this.steps && this.step + 1 < this.steps.length ? this.nextStep() : this.resolveNight();
       case 'dawn': return this.puller ? this.enter('pull') : this.winner ? this.end(this.winner) : this.startDay();
       case 'talk': case 'defend': return this.nextSpeaker(this.phase);
       case 'day': return this.enter('vote');
@@ -410,41 +418,88 @@ class Room {
   }
 
   // ---------- الليل ----------
+  nightSteps() {
+    const has = (f) => this.seats().some(f);
+    return ['mafia', has((p) => p.sub === 'silencer') && 'silencer', ...['doctor', 'detective', 'sniper', 'neighbor'].map((r) => has((p) => p.role === r) && r)].filter(Boolean);
+  }
+
+  // القتل على الشيخ. إذا مات أو مش موجود، بستلم مافيا عادي، وآخر إشي مافيا التسكيت
+  killer() {
+    const rank = (p) => (p.connected ? 0 : 10) + (p.sub === 'sheikh' ? 0 : p.sub === 'silencer' ? 2 : 1);
+    return this.alive().filter((p) => p.role === 'mafia').sort((a, b) => rank(a) - rank(b))[0];
+  }
+
+  // مين عليه يختار بهالدور. إذا مات صاحب الدور منستنى عالفاضي عشان ما ينكشف
+  actor() {
+    const k = this.steps?.[this.step];
+    if (!k) return null;
+    const p = k === 'mafia' ? this.killer() : this.alive().find((x) => (k === 'silencer' ? x.sub === k : x.role === k && (k !== 'sniper' || x.bullet)));
+    return p?.connected ? p : null;
+  }
+
+  isAwake(p) {
+    if (this.phase !== 'night' || !p.alive) return false;
+    if (!this.steps) return true;
+    return this.steps[this.step] === 'mafia' ? p.role === 'mafia' : this.actor() === p;
+  }
+
+  stepMs() {
+    const k = this.steps[this.step];
+    return (this.actor() ? (this.settings.wake + (k === 'mafia' ? 10 : 0)) * 1000 : (k === 'mafia' ? 14000 : 8000) + randomInt(4000)) * this.speed;
+  }
+
+  nextStep() {
+    this.step++;
+    this.phaseId++;
+    this.stepAt = Date.now();
+    clearTimeout(this.timer);
+    this.deadline = null;
+    for (const t of this.botTimers) clearTimeout(t);
+    this.botTimers.clear();
+    if (this.auto) this.arm(this.stepMs());
+    this.scheduleBots();
+    this.onUpdate();
+  }
+
+  // شو المطلوب من اللاعب هلأ. idle: على جوال واحد بس، عشان الكل يمسك الجوال نفس الوقت
+  taskOf(p) {
+    if (this.phase !== 'night' || !p.alive || !p.role || p.role === 'narrator') return null;
+    const now = (k) => !this.steps || this.steps[this.step] === k;
+    const rest = this.steps ? null : 'idle';
+    if (p.role === 'mafia') {
+      const both = p.sub === 'silencer' && !this.steps && this.killPick !== undefined;
+      if (this.killer() === p && now('mafia') && !both) return 'kill';
+      return p.sub === 'silencer' && now('silencer') ? 'hush' : rest;
+    }
+    if (p.role === 'sniper' && !p.bullet) return rest;
+    if (['doctor', 'detective', 'sniper', 'neighbor'].includes(p.role)) return now(p.role) ? p.role : null;
+    return rest;
+  }
+
+  pickOf(p, task) { return task === 'kill' ? this.killPick : task === 'hush' ? this.hushPick : this.actions.get(p.id); }
+
   canAct(p, target) {
-    if (this.phase !== 'night' || !p.alive || p.role === 'narrator') return false;
+    const task = this.taskOf(p);
+    if (!task) return false;
     if (target === null) return true;
     const t = this.players.get(target);
     if (!t || !t.alive || t.role === 'narrator') return false;
-    if (p.role === 'doctor') return t.id !== p.lastSaved;
-    if (t === p) return false;
-    if (p.role === 'mafia') return t.role !== 'mafia';
-    return true;
+    if (task === 'doctor') return t.id !== p.lastSaved;
+    if (task === 'hush') return t.role !== 'mafia' && t.id !== p.lastHush;
+    if (task === 'kill') return t.role !== 'mafia';
+    return t !== p;
   }
 
   act(p, target) {
     if (!this.canAct(p, target)) return;
-    if (p.role === 'detective' && this.actions.get(p.id)) return; // التحقيق نهائي
-    this.actions.set(p.id, target);
-    if (p.role === 'detective' && target) {
+    const task = this.taskOf(p);
+    if (task === 'detective' && this.actions.get(p.id)) return; // التحقيق نهائي
+    if (task === 'kill') this.killPick = target;
+    else if (task === 'hush') this.hushPick = target;
+    else this.actions.set(p.id, target);
+    if (task === 'detective' && target) {
       p.notes.push({ round: this.round, id: target, mafia: this.players.get(target).role === 'mafia' });
     }
-    if (p.role === 'mafia' && !p.bot) {
-      for (const m of this.alive()) if (m.bot && m.role === 'mafia') this.actions.set(m.id, target);
-    }
-    this.maybeFinish();
-    this.onUpdate();
-  }
-
-  canHush(p, target) {
-    if (this.phase !== 'night' || !p.alive || p.sub !== 'silencer') return false;
-    if (target === null) return true;
-    const t = this.players.get(target);
-    return !!t && t.alive && t.role !== 'mafia' && t.id !== p.lastHush;
-  }
-
-  hush(p, target) {
-    if (!this.canHush(p, target)) return;
-    this.hushPick = target;
     this.maybeFinish();
     this.onUpdate();
   }
@@ -455,9 +510,14 @@ class Room {
     const waiting = this.alive().filter((p) => p.connected);
     let done = false;
     if (this.phase === 'night') {
-      const m = waiting.filter((p) => p.role === 'mafia').map((p) => this.actions.get(p.id));
-      done = waiting.length > 0 && waiting.every((p) => this.actions.has(p.id)) && new Set(m).size <= 1
-        && (this.hushPick !== undefined || !waiting.some((p) => p.sub === 'silencer'));
+      const a = this.steps && this.actor();
+      const task = a && this.taskOf(a);
+      if (!task || this.pickOf(a, task) === undefined) return;
+      // منخلي المعلّق يخلص جملته، والشايب يلحق يقرا الجواب
+      const least = this.stepAt + (this.step === 0 ? 13500 : 6500) * this.speed - Date.now();
+      const rest = Math.max((task === 'detective' ? 4500 : 2000) * this.speed, least);
+      if (this.deadline - Date.now() > rest) this.arm(rest);
+      return;
     } else if (this.phase === 'vote') {
       done = waiting.length > 0 && waiting.every((p) => this.votes.has(p.id));
     } else if (this.phase === 'day') {
@@ -470,21 +530,11 @@ class Room {
 
   resolveNight() {
     const get = (r) => this.alive().find((p) => p.role === r);
+    const killer = this.killer();
     const husher = this.alive().find((p) => p.sub === 'silencer');
     if (husher) husher.lastHush = this.hushPick || null;
     const hits = new Set();
-    const tally = new Map();
-    for (const m of this.alive()) {
-      const t = m.role === 'mafia' && this.actions.get(m.id);
-      if (t) tally.set(t, (tally.get(t) || 0) + 1);
-    }
-    const boss = this.alive().find((p) => p.sub === 'sheikh');
-    const order = boss && this.actions.get(boss.id);
-    if (order) hits.add(order); // إذا اختلفوا، قرار الشيخ هو اللي بمشي
-    else if (tally.size) {
-      const top = Math.max(...tally.values());
-      hits.add(pick([...tally].filter(([, v]) => v === top).map(([k]) => k)));
-    }
+    if (this.killPick) hits.add(this.killPick);
     const sn = get('sniper');
     const shot = sn && sn.bullet && this.actions.get(sn.id);
     if (shot) { hits.add(shot); sn.bullet = false; }
@@ -500,9 +550,9 @@ class Room {
     const nb = get('neighbor');
     const seen = nb && this.players.get(this.actions.get(nb.id));
     if (seen) {
-      const went = this.actions.get(seen.id);
-      const goes = ['mafia', 'doctor', 'detective'].includes(seen.role) || seen === sn && !!shot;
-      nb.notes.push({ round: this.round, id: seen.id, out: goes && !!went && went !== seen.id });
+      const went = seen.role === 'mafia' ? (seen === killer && this.killPick) || (seen === husher && this.hushPick)
+        : seen === sn ? shot : ['doctor', 'detective'].includes(seen.role) && this.actions.get(seen.id) !== seen.id && this.actions.get(seen.id);
+      nb.notes.push({ round: this.round, id: seen.id, out: !!went });
     }
     const deaths = [...hits].filter((id) => this.players.get(id)?.alive);
     for (const id of deaths) this.players.get(id).alive = false;
@@ -600,7 +650,7 @@ class Room {
   scheduleBots() {
     if (!['night', 'vote', 'pull'].includes(this.phase)) return;
     const id = this.phaseId;
-    const movers = this.phase === 'pull' ? [this.players.get(this.puller)] : this.alive();
+    const movers = this.phase === 'pull' ? [this.players.get(this.puller)] : this.phase === 'night' ? [this.actor()].filter(Boolean) : this.alive();
     for (const b of movers) {
       if (!b.bot) continue;
       const t = setTimeout(() => {
@@ -615,18 +665,6 @@ class Room {
     const others = this.alive().filter((p) => p !== b);
     if (this.phase === 'pull') return this.pull(b, pick(others).id);
     if (this.phase === 'night') {
-      if (b.sub === 'silencer' && this.hushPick === undefined) {
-        const q = others.filter((p) => this.canHush(b, p.id));
-        this.hush(b, q.length ? pick(q).id : null);
-        if (this.phase !== 'night') return;
-      }
-      if (this.actions.has(b.id)) return;
-      if (b.role === 'mafia') {
-        const mates = this.alive().filter((p) => p.role === 'mafia' && p !== b);
-        if (mates.some((p) => !p.bot && p.connected)) return; // بستنى قرار اللاعب الحقيقي
-        const set = mates.find((p) => this.actions.has(p.id));
-        return this.act(b, set ? this.actions.get(set.id) : pick(others.filter((p) => p.role !== 'mafia')).id);
-      }
       if (b.role === 'sniper' && b.bullet && (this.round === 1 || randomInt(3))) return this.act(b, null);
       const opts = this.alive().filter((p) => this.canAct(b, p.id));
       const fresh = opts.filter((p) => !b.notes.some((n) => n.id === p.id));
@@ -651,7 +689,7 @@ class Room {
     if (!p.alive) return 'dead';
     if (p.id === this.silenced) return null;
     if (this.speaker) return p.id === this.speaker ? open : null; // بس صاحب الدور
-    if (this.phase === 'night') return p.role === 'mafia' ? 'mafia' : null;
+    if (this.phase === 'night') return p.role === 'mafia' && this.isAwake(p) ? 'mafia' : null;
     return this.phase === 'reveal' ? null : open;
   }
 
@@ -683,7 +721,7 @@ class Room {
     let ok = () => true;
     if (this.playing() && p.role !== 'narrator') {
       if (!p.alive) ok = (x) => !x.alive; // الحكم محسوب معهم
-      else if (this.phase === 'night') ok = (x) => p.role === 'mafia' && (x.role === 'narrator' || (x.role === 'mafia' && x.alive));
+      else if (this.phase === 'night') ok = (x) => p.role === 'mafia' && this.isAwake(p) && (x.role === 'narrator' || (x.role === 'mafia' && x.alive));
       else if (this.phase === 'reveal' || p.id === this.silenced || (this.speaker && this.speaker !== p.id)) ok = () => false;
     }
     return others.filter(ok).map((x) => x.id);
@@ -697,18 +735,22 @@ class Room {
     const ghost = this.settings.ghost && this.playing() && !!me.role && !me.alive && !pulling;
     const all = me.role === 'narrator' || over || ghost;
     const night = this.phase === 'night';
+    const task = this.taskOf(me);
     const showVotes = this.phase === 'vote' || this.phase === 'verdict';
     const lobbyCount = this.players.size - (this.players.has(this.settings.judge) ? 1 : 0);
     return {
       t: 'state', code: this.code, phase: this.phase, phaseId: this.phaseId, round: this.round,
-      left: this.deadline ? Math.max(0, this.deadline - Date.now()) : null,
+      left: this.deadline && !(this.steps && !this.isAwake(me) && me.role !== 'narrator') ? Math.max(0, this.deadline - Date.now()) : null,
       auto: this.auto, settings: this.settings, hostId: this.hostId,
+      // الكل بعرف دور مين هلأ، بس الحكم لحاله بعرف إذا في حدا صاحي
+      step: this.steps && { i: this.step, n: this.steps.length, k: this.steps[this.step], prev: this.steps[this.step - 1] || null, live: me.role === 'narrator' ? !!this.actor() : undefined },
+      killer: night && (me.role === 'narrator' || (me.role === 'mafia' && me.alive)) ? this.killer()?.id : null,
+      kill: night && (me.role === 'narrator' || (me.role === 'mafia' && me.alive)) ? this.killPick ?? null : null,
       silenced: this.silenced, speaker: this.speaker, turn: this.turn, nextUp: this.speaker ? this.queue[0] || null : null,
       accused: this.accused, final: this.final, puller: this.phase === 'pull' ? this.puller : null, revealed: this.revealed,
       me: {
         id: me.id, role: me.role, sub: me.sub, lastHush: me.lastHush,
-        hushDone: me.sub === 'silencer' && night && this.hushPick !== undefined, hush: me.sub === 'silencer' && night ? this.hushPick ?? null : null, alive: me.alive, bullet: me.bullet, shield: me.shield, plus: this.hasPlus(me) ? me.plus : 0, fig: me.fig, lastSaved: me.lastSaved, notes: me.notes,
-        acted: night && this.actions.has(me.id), target: night ? this.actions.get(me.id) ?? null : null,
+        task, done: !!task && this.pickOf(me, task) !== undefined, target: task ? this.pickOf(me, task) ?? null : null, alive: me.alive, bullet: me.bullet, shield: me.shield, plus: this.hasPlus(me) ? me.plus : 0, fig: me.fig, lastSaved: me.lastSaved, notes: me.notes,
         voted: this.votes.has(me.id) && this.phase === 'vote', ready: this.ready.has(me.id),
         voice: me.voice, voiceTo: this.voiceTo(me), channel: this.channel(me),
       },
@@ -716,11 +758,13 @@ class Room {
         const mate = me.role === 'mafia' && p.role === 'mafia';
         const seen = p === me || all || mate || p.role === 'narrator' || (this.playing() && this.revealed === p.id) || (this.playing() && this.settings.reveal && !p.alive);
         const o = { id: p.id, name: p.name, bot: p.bot, on: p.connected, alive: p.alive, left: p.left, voice: p.voice, fig: p.fig, look: p.look, role: seen ? p.role : null, sub: seen ? p.sub : null };
-        if (night && this.actions.has(p.id) && (me.role === 'narrator' || (mate && me.alive))) { o.acted = true; o.target = this.actions.get(p.id); }
-        if (night && me.role === 'narrator' && p.sub === 'silencer' && this.hushPick) o.hush = this.hushPick;
+        // الشباك المفتوح بالليل بشوفه صاحبه، وشركاؤه وهم صاحيين سوا، والحكم والأموات
+        if (this.steps && this.isAwake(p) && (p === me || all || (mate && this.isAwake(me)))) o.awake = true;
+        if (night && me.role === 'narrator' && this.actions.has(p.id)) { o.acted = true; o.target = this.actions.get(p.id); }
         if (showVotes && this.votes.has(p.id)) { o.voted = true; o.vote = this.votes.get(p.id); }
         return o;
       }),
+      hush: night && me.role === 'narrator' ? this.hushPick : undefined, killed: night && me.role === 'narrator' ? this.killPick : undefined,
       report: this.report, winner: over ? this.winner : null, log: over ? this.log : null,
       comp: this.phase === 'lobby' ? composition(Math.max(MIN_PLAYERS, lobbyCount), this.settings) : null,
       kinds: this.phase === 'lobby' ? mafiaKinds(composition(Math.max(MIN_PLAYERS, lobbyCount), this.settings).mafia, this.settings.kinds) : null,

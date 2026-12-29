@@ -7,6 +7,7 @@ function make(roles, opt = {}) {
   const r = new Room('10000');
   const ps = roles.map((_, i) => r.add('لاعب' + i).player);
   Object.assign(r.settings, opt);
+  r.local = true; // الليل دفعة وحدة، بدون أدوار ورا بعض
   r.start(ps[0]);
   ps.forEach((p, i) => { p.role = roles[i]; p.sub = null; p.bullet = roles[i] === 'sniper'; p.alive = roles[i] !== 'narrator'; });
   r.auto = !roles.includes('narrator');
@@ -93,7 +94,7 @@ test('المتصفح ما بوصله أدوار غيره ولا اختيارات
   r.act(m, a.id); r.act(d, m.id);
   const v = r.view(a);
   for (const p of v.players) if (p.id !== a.id) { assert.equal(p.role, null); assert.equal('acted' in p, false); assert.equal('target' in p, false); }
-  assert.equal(r.view(m2).players.find((p) => p.id === m.id).target, a.id);
+  assert.equal(r.view(m2).kill, a.id);
   assert.equal(d.notes[0].mafia, true);
   assert.equal(JSON.stringify(v).includes('detective":true'), true); // الإعدادات بس
   r.act(d, m2.id);

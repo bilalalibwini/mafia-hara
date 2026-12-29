@@ -7,6 +7,7 @@ function game(list) {
   const r = new Room('1');
   const ps = list.map((_, i) => r.add('ل' + i).player);
   r.settings.style = 'classic';
+  r.local = true; // الليل دفعة وحدة، بدون أدوار ورا بعض
   r.start(ps[0]);
   ps.forEach((p, i) => { const [role, sub] = list[i].split(':'); Object.assign(p, { role, sub: sub || null, alive: true, bullet: role === 'sniper', shield: false }); });
   r.next();
@@ -17,7 +18,7 @@ const talkAll = (r) => { while (r.phase === 'talk') r.next(); };
 test('بس صاحب الدور بينسمع وبكتب، والمسكّت بنتخطّاه وبنبلش من بعده', () => {
   const { r, ps } = game(['mafia:silencer', 'citizen', 'citizen', 'citizen', 'citizen']);
   for (const p of ps) r.setVoice(p, true);
-  r.hush(ps[0], ps[1].id); r.next(); r.next();
+  r.act(ps[0], null); r.act(ps[0], ps[1].id); r.next(); r.next();
   assert.equal(r.phase, 'talk');
   assert.equal(r.speaker, ps[2].id);
   assert.equal(r.voiceTo(ps[2]).length, 4);

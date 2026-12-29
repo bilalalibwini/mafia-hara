@@ -6,7 +6,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node --env-file-if-exists=.env server.js",
-    "test": "node --test",
+    "test": "node --test --test-force-exit",
     "deploy": "wrangler deploy",
     "dev:cloudflare": "wrangler dev"
   },

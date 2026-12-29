@@ -45,6 +45,7 @@ test('إضافات الغرفة بتشتغل بس لما صاحبها مفعّل
 test('العنيد بنجو مرة وحدة، والجارة بتعرف مين طلع، والمختار بصوتين', () => {
   const { r, ps } = room(7);
   const [m, st, nb, mk, d, a] = ps;
+  r.local = true; // الليل دفعة وحدة، بدون أدوار ورا بعض
   r.start(ps[0]);
   roles(r, ps, ['mafia', 'stubborn', 'neighbor', 'mukhtar', 'doctor', 'citizen', 'citizen']);
   r.next();
