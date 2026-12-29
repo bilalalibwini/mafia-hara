@@ -1,5 +1,5 @@
 'use strict';
-// سكان الحارة: شخصيات كرتونية مرسومة بالكود. 16 شخصية مجانية (0-7 شباب، 8-15 بنات) و5 إضافات
+// سكان الحارة: شخصيات كرتونية مرسومة بالكود. 24 شخصية مجانية (0-7 و16-19 شباب، والباقي بنات) و5 إضافات
 const people = (() => {
   const INK = '#2b1d16';
   const SKIN = { a: ['#f6cfa8', '#eeb08a'], b: ['#e8b48a', '#d8936a'], c: ['#cf9468', '#b87650'], d: ['#a86f48', '#8d5936'] };
@@ -20,6 +20,14 @@ const people = (() => {
     { s: 'b', hijab: '#efe3cc', shirt: '#6f7fa8', f: 1 },
     { s: 'a', hair: '#1d1512', h: 'bob', shirt: '#5c9a63', top: 'hoodie', f: 1, glasses: 1 },
     { s: 'c', hijab: '#7a5aa6', shirt: '#4b3570', f: 1 },
+    { s: 'a', hair: '#c98a3a', h: 'side', shirt: '#3f6f5a', top: 'hoodie', face: 'beard' },
+    { s: 'd', hair: '#17100d', h: 'curly', shirt: '#c8403a', top: 'tee', face: 'stache' },
+    { s: 'c', hair: '#4a4f57', h: 'short', shirt: '#2f3f63', top: 'suit', face: 'beard', glasses: 1 },
+    { s: 'b', hair: '#3a241a', h: 'spiky', hat: 'cap', hc: '#2f6f8f', shirt: '#e0a02e', top: 'hoodie', face: 'stubble' },
+    { s: 'b', hijab: '#2f3f63', shirt: '#1d2a45', f: 1, glasses: 1 },
+    { s: 'c', hair: '#3b2016', h: 'long', shirt: '#7a5aa6', top: 'hoodie', f: 1, glasses: 1 },
+    { s: 'a', hijab: '#e0a02e', shirt: '#a8641c', f: 1 },
+    { s: 'd', hair: '#5a2a1c', h: 'bun', shirt: '#3e8c86', top: 'collar', f: 1, ear: 1 },
   ];
   const P = (d, fill, sw = 2) => `<path d="${d}" fill="${fill}" stroke="${INK}" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round"/>`;
   const C = (x, y, r, fill, sw = 2) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="${INK}" stroke-width="${sw}"/>`;

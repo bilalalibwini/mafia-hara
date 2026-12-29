@@ -78,6 +78,8 @@ input:not([type=checkbox]), select { min-height: 48px; padding: 6px 14px; border
   background-image: linear-gradient(var(--wall-d) 1px, transparent 1px); background-size: 100% 26px; }
 #wins { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 6px; }
 #wins[data-cols="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#wins[data-cols="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px 2px; }
+#wins[data-cols="5"] .nm { font-size: .82rem; } #wins[data-cols="5"] .tag { font-size: .7rem; }
 .win { position: relative; display: flex; flex-direction: column; align-items: center; padding: 4px 2px; border: 0; background: none; color: var(--ink); min-width: 0; }
 .arch { position: relative; display: block; width: min(92px, 94%); aspect-ratio: 4 / 5; border-radius: 50% 50% 0 0 / 40% 40% 0 0; overflow: hidden; background: var(--glass); border: 4px solid var(--sill); border-bottom-width: 7px; transition: background-color 1.2s, border-color .2s; }
 .who { position: absolute; left: 50%; bottom: 0; width: 100%; height: 100%; transform: translateX(-50%); }
@@ -109,7 +111,7 @@ input:not([type=checkbox]), select { min-height: 48px; padding: 6px 14px; border
 .note { width: 100%; color: var(--soft); }
 .note.big { font-family: Lalezar, sans-serif; font-size: 2rem; color: var(--ink); }
 .note.big.bad { color: var(--bad); }
-body:not([data-phase=lobby], [data-phase=reveal], [data-phase=ended]) #house:has([data-cols="4"]) ~ #acts { position: sticky; bottom: -20px; padding: 10px 0 14px; background: var(--sky2); }
+body:not([data-phase=lobby], [data-phase=reveal], [data-phase=ended]) #house:has([data-cols="4"], [data-cols="5"]) ~ #acts { position: sticky; bottom: -20px; padding: 10px 0 14px; background: var(--sky2); }
 
 .card { display: grid; width: 100%; max-width: 320px; min-height: 250px; margin: auto; padding: 0; border: 3px solid var(--sill); border-radius: 12px; background: var(--shutter); color: #fff; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overflow: hidden; }
 .card > span { grid-area: 1 / 1; display: flex; flex-direction: column; gap: 8px; align-items: center; justify-content: center; padding: 20px; text-align: center; }

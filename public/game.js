@@ -14,24 +14,28 @@ function randomInt(a, b) {
 const newToken = () => [...rnd.getRandomValues(new Uint8Array(18))].map((x) => x.toString(16).padStart(2, '0')).join('');
 
 const MIN_PLAYERS = 4;
-const MAX_PLAYERS = 16;
+const MAX_PLAYERS = 24;
 const EXTRA_ROLES = ['neighbor', 'mukhtar', 'stubborn']; // إضافات مدفوعة، بتشتغل لما يكون صاحب الغرفة مفعّل الباقة
 const THEMES = ['stone', 'yafa', 'nablus', 'ramadan'];
 const FIGURES = ['kufiya', 'thobe', 'elder', 'cat', 'chef'];
-const SPECIALS = ['doctor', 'detective', ...EXTRA_ROLES, 'chief', 'son', 'sniper']; // حسب الأولوية لما يكون العدد قليل
+const SPECIALS = ['doctor', 'detective', ...EXTRA_ROLES, 'chief', 'son', 'sniper', 'guard', 'traitor', 'nurse', 'twin']; // حسب الأولوية لما يكون العدد قليل
+// التوزيع التلقائي: كل دور من كم لاعب بيدخل
+const FROM = { doctor: 4, detective: 4, son: 6, chief: 7, sniper: 8, guard: 10, nurse: 13, traitor: 15, twin: 16 };
+const SEATS = (r) => (r === 'twin' ? 2 : 1);
 const LOBBY_DROP_MS = 45_000;       // لاعب فصل وهو بغرفة الانتظار
 const GAME_DROP_MS = 5 * 60_000;    // لاعب فصل بنص اللعبة
 const HOST_DROP_MS = 60_000;        // صاحب الغرفة أو الحكم فصل
-const BOT_NAMES = ['أبو العبد', 'أم خليل', 'سمسم', 'أبو صطيف', 'زعتر', 'أم فادي', 'فلفل', 'أبو شنب', 'ست الحسن', 'كركم', 'أبو زريق', 'نعنع', 'أم السعد', 'بندق', 'حلاوة'];
+const BOT_NAMES = ['أبو العبد', 'أم خليل', 'سمسم', 'أبو صطيف', 'زعتر', 'أم فادي', 'فلفل', 'أبو شنب', 'ست الحسن', 'كركم', 'أبو زريق', 'نعنع', 'أم السعد', 'بندق', 'حلاوة', 'سماق', 'كعك', 'زبيب', 'ملبس', 'أم رزق', 'أبو ليل', 'قرفة', 'بابونج', 'أبو علي'];
 
-// شكل مبدئي حسب الاسم، واللاعب بقدر يغيّره: 0-7 شباب، 8-15 بنات
-const LOOKS = 16;
+// شكل مبدئي حسب الاسم، واللاعب بقدر يغيّره: 0-7 و16-19 شباب، والباقي بنات
+const LOOKS = 24;
 const HE = /^(حمزة|حمزه|أسامة|اسامة|أسامه|طلحة|عبيدة|قتيبة|عروة|معاوية|خليفة|حذيفة|رضا|زكريا|موسى|عيسى|مصطفى|يحيى)$/;
 const SHE = /^(أم|ام|ست|خالتو|عمتو|تيتا)(\s|$)|^(مريم|زينب|هند|سعاد|نور|شهد|رهف|ريم|رنيم|مرام|أحلام|احلام|ابتسام|وعد|جنان|حنين|ياسمين|نرمين|شيرين|سوسن|سجود|تسنيم|ريماس|لين|ميس|هديل|أسيل|اسيل|رغد)$|(ة|ه|ا|اء|ى)$/;
+const SHE_LOOK = (i) => (i >= 8 && i < 16) || i >= 20;
 function guessLook(name, used) {
   const she = !HE.test(name) && !/^(أبو|ابو|عبد)/.test(name) && SHE.test(name);
   const free = Array.from({ length: LOOKS }, (_, i) => i).filter((i) => !used.has(i));
-  const mine = free.filter((i) => (i >= 8) === she);
+  const mine = free.filter((i) => SHE_LOOK(i) === she);
   return mine.length ? pick(mine) : free.length ? pick(free) : randomInt(LOOKS);
 }
 
@@ -45,22 +49,25 @@ function shuffle(a) {
 }
 
 const MAX_MAFIA = 3;
-const autoMafia = (n) => (n >= 11 ? 3 : n >= 7 ? 2 : 1);
+const autoMafia = (n) => (n >= 12 ? 3 : n >= 7 ? 2 : 1);
 
 function composition(n, s) {
   const cap = Math.max(1, Math.ceil(n / 2) - 1);
-  const mafia = Math.min(s.mafia || autoMafia(n), cap, MAX_MAFIA);
+  const mafia = Math.min((!s.byCount && s.mafia) || autoMafia(n), cap, MAX_MAFIA);
   let room = Math.max(0, n - mafia - 1); // دايماً في مواطن واحد عالأقل
   const c = { mafia };
-  for (const r of SPECIALS) if (s.roles[r] && room > 0) { c[r] = 1; room--; }
+  for (const r of SPECIALS) {
+    const want = s.byCount && FROM[r] ? n >= FROM[r] : s.roles[r];
+    if (want && room >= SEATS(r)) { c[r] = SEATS(r); room -= SEATS(r); }
+  }
   c.citizen = Math.max(0, n - Object.values(c).reduce((a, b) => a + b, 0));
   return c;
 }
 
 // أول واحد شيخ، والثاني تسكيت، والباقي إكسترا
-function mafiaKinds(count, k) {
+function mafiaKinds(count, s) {
   const out = ['sheikh'];
-  if (k.silencer && count >= 2) out.push('silencer');
+  if ((s.byCount || s.kinds?.silencer) && count >= 2) out.push('silencer');
   while (out.length < count) out.push('extra');
   return out;
 }
@@ -76,7 +83,8 @@ class Room {
     this.hostId = null;
     this.settings = {
       judge: null, chat: true, voice: true, reveal: true, ghost: true, mafia: 0,
-      roles: { doctor: true, detective: true, sniper: true, chief: true, son: true, neighbor: false, mukhtar: false, stubborn: false },
+      roles: { doctor: true, detective: true, sniper: true, chief: true, son: true, guard: false, traitor: false, nurse: false, twin: false, neighbor: false, mukhtar: false, stubborn: false },
+      byCount: true, // توزيع الأدوار حسب العدد
       kinds: { silencer: true },
       theme: 'stone',
       style: 'free', // free: نقاش مفتوح، classic: كلام بالدور ودفاع وتصويت ثاني
@@ -252,7 +260,7 @@ class Room {
     // الحكم: null يعني الموقع لحاله، وإلا أي لاعب حقيقي بالغرفة
     if (s.judge === null) c.judge = null;
     else if (typeof s.judge === 'string' && this.players.has(s.judge) && !this.players.get(s.judge).bot) c.judge = s.judge;
-    for (const k of ['chat', 'voice', 'reveal', 'ghost']) if (typeof s[k] === 'boolean') c[k] = s[k];
+    for (const k of ['chat', 'voice', 'reveal', 'ghost', 'byCount']) if (typeof s[k] === 'boolean') c[k] = s[k];
     if (s.roles && typeof s.roles === 'object') for (const r of SPECIALS) if (typeof s.roles[r] === 'boolean') c.roles[r] = s.roles[r];
     if (THEMES.includes(s.theme)) c.theme = s.theme;
     this.trim();
@@ -282,7 +290,7 @@ class Room {
     shuffle(deck);
     list.forEach((x, i) => Object.assign(x, { role: deck[i], alive: true, bullet: deck[i] === 'sniper', shield: deck[i] === 'stubborn', sub: null, lastHush: null, lastSaved: null, notes: [] }));
     const gang = shuffle(list.filter((x) => x.role === 'mafia'));
-    mafiaKinds(gang.length, this.settings.kinds).forEach((k, i) => { gang[i].sub = k; });
+    mafiaKinds(gang.length, this.settings).forEach((k, i) => { gang[i].sub = k; });
     if (manual) Object.assign(judge, { role: 'narrator', alive: false, sub: null, notes: [] });
     this.auto = !manual && !this.local;
     this.round = 0;
@@ -422,7 +430,7 @@ class Room {
   // ---------- الليل ----------
   nightSteps() {
     const has = (f) => this.seats().some(f);
-    return ['mafia', ...['doctor', 'detective', 'sniper', 'neighbor'].map((r) => has((p) => p.role === r) && r)].filter(Boolean);
+    return ['mafia', ...['doctor', 'guard', 'detective', 'sniper', 'neighbor'].map((r) => has((p) => p.role === r || (r === 'doctor' && p.role === 'nurse')) && r)].filter(Boolean);
   }
 
   // القتل على الشيخ. إذا مات أو مش موجود، بستلم مافيا عادي، وآخر إشي مافيا التسكيت
@@ -431,11 +439,14 @@ class Room {
     return this.alive().filter((p) => p.role === 'mafia').sort((a, b) => rank(a) - rank(b))[0];
   }
 
+  // الممرضة بتستلم بعد ما يموت الطبيب
+  healer() { return this.alive().find((p) => p.role === 'doctor') || this.alive().find((p) => p.role === 'nurse'); }
+
   // مين عليه يختار بهالدور. إذا مات صاحب الدور منستنى عالفاضي عشان ما ينكشف
   actor() {
     const k = this.steps?.[this.step];
     if (!k || this.resting) return null;
-    const p = k === 'mafia' ? this.killer() : this.alive().find((x) => x.role === k && (k !== 'sniper' || x.bullet));
+    const p = k === 'mafia' ? this.killer() : k === 'doctor' ? this.healer() : this.alive().find((x) => x.role === k && (k !== 'sniper' || x.bullet));
     return p?.connected ? p : null;
   }
 
@@ -481,7 +492,8 @@ class Room {
       return p.sub === 'silencer' ? 'hush' : rest;
     }
     if (p.role === 'sniper' && !p.bullet) return rest;
-    if (['doctor', 'detective', 'sniper', 'neighbor'].includes(p.role)) return now(p.role) ? p.role : null;
+    if (p.role === 'nurse') return this.healer() === p && now('doctor') ? 'doctor' : rest;
+    if (['doctor', 'guard', 'detective', 'sniper', 'neighbor'].includes(p.role)) return now(p.role) ? p.role : null;
     return rest;
   }
 
@@ -494,6 +506,7 @@ class Room {
     const t = this.players.get(target);
     if (!t || !t.alive || t.role === 'narrator') return false;
     if (task === 'doctor') return t.id !== p.lastSaved;
+    if (task === 'guard') return t !== p && t.id !== p.lastSaved;
     if (task === 'hush') return t.role !== 'mafia' && t.id !== p.lastHush;
     if (task === 'kill') return t.role !== 'mafia';
     return t !== p;
@@ -550,10 +563,17 @@ class Room {
     const sn = get('sniper');
     const shot = sn && sn.bullet && this.actions.get(sn.id);
     if (shot) { hits.add(shot); sn.bullet = false; }
-    const doc = get('doctor');
+    const doc = this.healer();
     const safe = (doc && this.actions.get(doc.id)) || null;
     if (doc) doc.lastSaved = safe;
     let saved = safe !== null && hits.delete(safe);
+    // الحارس بموت مكان اللي بحرسه إذا المافيا هجمت عليه
+    const gd = get('guard');
+    const kept = (gd && this.actions.get(gd.id)) || null;
+    if (gd) gd.lastSaved = kept;
+    if (kept && kept === this.killPick && kept !== shot && hits.delete(kept)) {
+      if (safe === gd.id) saved = true; else hits.add(gd.id);
+    }
     for (const id of hits) {
       const v = this.players.get(id);
       if (v.shield) { v.shield = false; hits.delete(id); saved = true; } // العنيد بنجو أول مرة
@@ -563,14 +583,14 @@ class Room {
     const seen = nb && this.players.get(this.actions.get(nb.id));
     if (seen) {
       const went = seen.role === 'mafia' ? (seen === killer && this.killPick) || (seen === husher && this.hushPick)
-        : seen === sn ? shot : ['doctor', 'detective'].includes(seen.role) && this.actions.get(seen.id) !== seen.id && this.actions.get(seen.id);
+        : seen === sn ? shot : ['doctor', 'nurse', 'guard', 'detective'].includes(seen.role) && this.actions.get(seen.id) !== seen.id && this.actions.get(seen.id);
       nb.notes.push({ round: this.round, id: seen.id, out: !!went });
     }
     const deaths = [...hits].filter((id) => this.players.get(id)?.alive);
     for (const id of deaths) this.players.get(id).alive = false;
     this.silenced = husher && this.players.get(this.hushPick)?.alive ? this.hushPick : null;
     // الكلاسيكية: القناص بموت مع الصالح اللي قتله
-    if (this.classic && shot && sn.alive && deaths.includes(shot) && this.players.get(shot).role !== 'mafia') { sn.alive = false; deaths.push(sn.id); }
+    if (this.classic && shot && sn.alive && deaths.includes(shot) && !['mafia', 'traitor'].includes(this.players.get(shot).role)) { sn.alive = false; deaths.push(sn.id); }
     this.report = { type: 'night', deaths, saved };
     this.log.push({ round: this.round, type: 'night', deaths, saved });
     this.puller = (this.classic && this.alive().length && deaths.find((id) => this.players.get(id).role === 'son')) || null;
@@ -655,7 +675,8 @@ class Room {
     const a = this.alive();
     const m = a.filter((p) => p.role === 'mafia').length;
     if (m === 0) return 'town';
-    return m >= a.length - m ? 'mafia' : null;
+    const bad = m + a.filter((p) => p.role === 'traitor').length; // الخائن محسوب مع المافيا
+    return bad >= a.length - bad ? 'mafia' : null;
   }
 
   // ---------- لاعبين آليين (للاختبارات بس، مش موجودين باللعبة) ----------
@@ -771,7 +792,7 @@ class Room {
       },
       players: [...this.players.values()].map((p) => {
         const mate = me.role === 'mafia' && p.role === 'mafia';
-        const seen = p === me || all || mate || p.role === 'narrator' || (this.playing() && this.revealed === p.id) || (this.playing() && this.settings.reveal && !p.alive);
+        const seen = p === me || all || mate || (me.role === 'twin' && p.role === 'twin') || p.role === 'narrator' || (this.playing() && this.revealed === p.id) || (this.playing() && this.settings.reveal && !p.alive);
         const o = { id: p.id, name: p.name, bot: p.bot, on: p.connected, alive: p.alive, left: p.left, voice: p.voice, fig: p.fig, look: p.look, role: seen ? p.role : null, sub: seen ? p.sub : null };
         // الشباك المفتوح بالليل بشوفه صاحبه، وشركاؤه وهم صاحيين سوا، والحكم والأموات
         if (this.steps && this.isAwake(p) && (p === me || all || (mate && this.isAwake(me)))) o.awake = true;
@@ -782,7 +803,7 @@ class Room {
       hush: night && (me.role === 'narrator' || (me.role === 'mafia' && this.isAwake(me))) ? this.hushPick : undefined, killed: night && me.role === 'narrator' ? this.killPick : undefined,
       report: this.report, winner: over ? this.winner : null, log: over ? this.log : null,
       comp: this.phase === 'lobby' ? composition(Math.max(MIN_PLAYERS, lobbyCount), this.settings) : null,
-      kinds: this.phase === 'lobby' ? mafiaKinds(composition(Math.max(MIN_PLAYERS, lobbyCount), this.settings).mafia, this.settings.kinds) : null,
+      kinds: this.phase === 'lobby' ? mafiaKinds(composition(Math.max(MIN_PLAYERS, lobbyCount), this.settings).mafia, this.settings) : null,
       count: lobbyCount, min: MIN_PLAYERS, readiness: this.phase === 'day' ? this.readiness() : null,
     };
   }
@@ -799,7 +820,7 @@ function cleanName(s) {
   return String(s || '').replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 16);
 }
 
-const Engine = { Room, FIGURES, mafiaKinds, composition, MIN_PLAYERS, MAX_PLAYERS, guessLook };
+const Engine = { Room, FIGURES, mafiaKinds, composition, FROM, MIN_PLAYERS, MAX_PLAYERS, guessLook };
 if (typeof module !== 'undefined') module.exports = Engine;
 else globalThis.Engine = Engine;
 })();

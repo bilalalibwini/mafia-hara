@@ -14,6 +14,10 @@ const ROLES = {
   doctor: { n: 'الطبيب', d: 'كل ليلة بتحمي شخص واحد من القتل. بتقدر تحمي حالك، بس مش نفس الشخص ليلتين ورا بعض.', i: '<path d="M18 6h12v12h12v12H30v12H18V30H6V18h12z"/>' },
   detective: { n: 'الشايب', d: 'إنت المحقق. كل ليلة بتسأل عن شخص وبتعرف إذا هو مافيا أو لأ.', i: '<circle cx="20" cy="20" r="13"/><path d="M30 30l13 13"/>' },
   sniper: { n: 'القناص', d: 'معك رصاصة وحدة للعبة كلها. استعملها بالليل على اللي متأكد منه.', i: '<circle cx="24" cy="24" r="14"/><path d="M24 4v12M24 32v12M4 24h12M32 24h12"/>' },
+  guard: { n: 'الحارس', d: 'كل ليلة بتحرس شخص. إذا المافيا هجمت عليه، بتموت مكانه. ما بتقدر تحرس نفس الشخص ليلتين ورا بعض.', i: '<path d="M24 5l16 6v12c0 10-7 17-16 20C15 40 8 33 8 23V11z"/><path d="M17 24l5 5 10-11"/>' },
+  traitor: { n: 'الخائن', d: 'إنت مع المافيا، بس لا بتعرفهم ولا بعرفوك، والشايب بشوفك مش مافيا. بتربح إذا هم ربحوا، فشتّت الشك عنهم.', i: '<circle cx="24" cy="24" r="18"/><path d="M24 6v36M15 20v4M33 18l-4 8M14 33c3-3 6-3 10 0"/>' },
+  nurse: { n: 'الممرضة', d: 'إذا مات الطبيب، بتستلمي مكانه وبتحمي كل ليلة.', i: '<path d="M24 42C8 31 5 22 9 14c4-7 12-6 15 1 3-7 11-8 15-1 4 8 1 17-15 28z"/><path d="M24 20v12M18 26h12"/>' },
+  twin: { n: 'التوأم', d: 'إنتو اثنين، وكل واحد بعرف إن الثاني صالح. ثقوا ببعض.', i: '<circle cx="16" cy="15" r="7"/><circle cx="33" cy="15" r="7"/><path d="M4 42c0-11 4-16 12-16 4 0 7 2 8.500 5C26 28 29 26 33 26c7 0 11 5 11 16"/>' },
   chief: { n: 'زعيم الصالحين', d: 'صوتك بالتصويت محسوب بثلاثة. ما تكشف حالك، لأن المافيا رح تدوّر عليك.', i: '<path d="M8 34L5 14l11 9 8-15 8 15 11-9-3 20z"/><path d="M9 41h30"/>' },
   son: { n: 'ولد الصالحين', d: 'إذا الحارة طلّعتك بالتصويت، بتقدر تسحب معك واحد شاكك إنه مافيا.', i: '<circle cx="18" cy="13" r="7"/><path d="M6 42c0-13 5-19 12-19s12 6 12 19M30 26h13M37 20l6 6-6 6"/>' },
   citizen: { n: 'مواطن صالح', d: 'ما معك غير عقلك وصوتك. لاقي المافيا بالنهار وصوّت عليها.', i: '<path d="M6 23L24 7l18 16M11 20v22h26V20"/><path d="M20 42V30h8v12"/>' },
@@ -232,7 +236,8 @@ function words() {
     if (me.task === 'idle') return ['مين شاكك فيه؟', 'اختيارك ما بأثر على إشي. الكل بختار حدا عشان ما ينكشف مين صاحي.'];
     return {
       kill: ['مين الضحية؟', S.players.filter((p) => p.role === 'mafia' && p.alive).length > 1 ? 'القرار إلك لحالك. شركاؤك صاحيين معك وبقدروا يكتبولك.' : 'إنت المافيا الوحيد اللي ضل.'],
-      doctor: ['مين بدك تحمي؟', me.lastSaved && P(me.lastSaved)?.alive ? `حميت ${me.lastSaved === me.id ? 'حالك' : name(me.lastSaved)} الليلة الماضية، فما بزبط الليلة.` : 'بتقدر تحمي حالك.'],
+      guard: ['مين بدك تحرس؟', `إذا المافيا هجمت عليه، بتموت مكانه.${me.lastSaved && P(me.lastSaved)?.alive ? ` حرست ${name(me.lastSaved)} الليلة الماضية، فما بزبط الليلة.` : ''}`],
+      doctor: [me.role === 'nurse' ? 'الطبيب مات، وإنتي مكانه' : 'مين بدك تحمي؟', me.lastSaved && P(me.lastSaved)?.alive ? `حميت ${me.lastSaved === me.id ? 'حالك' : name(me.lastSaved)} الليلة الماضية، فما بزبط الليلة.` : 'بتقدر تحمي حالك.'],
       detective: ['عن مين بدك تسأل؟', 'سؤال واحد بالليلة، وما بتقدر تغيّره.'],
       neighbor: ['مين بدك تراقبي؟', 'الصبح بتعرفي إذا طلع من بيته.'],
       sniper: ['بدك تطخ حدا؟', classic() ? 'معك رصاصة وحدة. إذا طخيت واحد صالح، بتموت معه.' : 'معك رصاصة وحدة للعبة كلها.'],
@@ -279,6 +284,7 @@ const canPick = (p) => {
   if (!me.task || (me.task === 'detective' && me.target)) return false;
   if (me.task === 'hush') return p.role !== 'mafia' && p.id !== me.lastHush;
   if (me.task === 'doctor') return p.id !== me.lastSaved;
+  if (me.task === 'guard') return p.id !== me.id && p.id !== me.lastSaved;
   return p.id !== me.id && !(me.role === 'mafia' && p.role === 'mafia');
 };
 
@@ -286,7 +292,7 @@ function windows() {
   const { phase, me } = S;
   const list = S.players.filter((p) => phase === 'lobby' || p.role !== 'narrator');
   const box = $('wins');
-  const cols = list.length > 6 ? 4 : 3;
+  const cols = list.length > 16 ? 5 : list.length > 6 ? 4 : 3;
   const empty = phase === 'lobby' ? Math.max(0, Math.ceil(Math.max(S.min, list.length) / cols) * cols - list.length) : 0;
   const keys = [...list.map((p) => p.id), ...Array.from({ length: empty }, (_, i) => 'e' + i)];
   for (const [id, el] of winEls) if (!keys.includes(id)) { el.remove(); winEls.delete(id); }
@@ -327,7 +333,7 @@ function windows() {
 
 const said = (n) => ('out' in n ? (n.out ? 'طلع من بيته' : 'ضل ببيته') : n.mafia ? 'مافيا' : 'مش مافيا');
 const card = () => `<button class="card" data-hold><span class="back">${IC.card}<b>اضغط مطوّل</b></span><span class="front ${S.me.role}">${roleIcon(S.me.sub || S.me.role)}<b>${info(S.me).n}</b><span>${desc(S.me)}</span>${mates()}${notes()}</span></button>`;
-const mates = () => { const m = S.me.role === 'mafia' ? S.players.filter((p) => p.role === 'mafia' && p.id !== S.me.id) : []; return m.length ? `<span>شركاؤك: ${m.map((p) => esc(p.name) + (p.sub ? ` (${info(p).n})` : '')).join('، ')}</span>` : ''; };
+const mates = () => { const t = S.me.role === 'twin' && S.players.find((p) => p.role === 'twin' && p.id !== S.me.id); if (t) return `<span>توأمك: ${esc(t.name)}</span>`; const m = S.me.role === 'mafia' ? S.players.filter((p) => p.role === 'mafia' && p.id !== S.me.id) : []; return m.length ? `<span>شركاؤك: ${m.map((p) => esc(p.name) + (p.sub ? ` (${info(p).n})` : '')).join('، ')}</span>` : ''; };
 const notes = () => (S.me.notes.length ? `<span>${S.me.notes.map((n) => `${esc(name(n.id))}: ${said(n)}`).join('<br>')}</span>` : '');
 
 function actions() {
@@ -359,7 +365,7 @@ function actions() {
     if (!me.task) return '';
     const last = me.task === 'detective' && me.notes.find((n) => n.round === S.round);
     if (last) return `<p class="note big ${last.mafia ? 'bad' : ''}">${esc(name(last.id))} ${last.mafia ? 'مافيا!' : 'مش مافيا'}</p>`;
-    const verb = { idle: 'شاكك بـ', kill: 'اقتل', hush: 'سكّت', doctor: 'احمي', detective: 'اسأل عن', sniper: 'طخ', neighbor: 'راقبي' }[me.task];
+    const verb = { idle: 'شاكك بـ', kill: 'اقتل', hush: 'سكّت', guard: 'احرس', doctor: 'احمي', detective: 'اسأل عن', sniper: 'طخ', neighbor: 'راقبي' }[me.task];
     const sp = me.task === 'idle' ? '' : ' ';
     const skip = { sniper: 'وفّر الرصاصة', hush: 'ما بدي أسكّت حدا' }[me.task] || 'ما بدي أختار';
     if (me.done && sel === me.target) return `<p class="note">${me.target ? `اخترت ${who}.` : 'تخطّيت الليلة.'} بتقدر تغيّر رأيك لحد ما يخلص دورك.</p>`;
@@ -385,10 +391,12 @@ function lobby() {
   const comp = [...S.kinds.map((k) => [k, 1]), ...Object.entries(S.comp).map(([r, k]) => [r, r === 'mafia' ? k - S.kinds.length : k])].filter(([, k]) => k).map(([r, k]) => `<li class="${KINDS[r] ? 'mafia' : r}">${roleIcon(r)}<span>${(KINDS[r] || ROLES[r]).n}${k > 1 ? ` × ${k}` : ''}</span></li>`).join('');
   return `<h3>الأدوار ${S.count < S.min ? `(لو كنتوا ${S.min})` : ''}</h3><ul class="comp">${comp}</ul>
   <div class="sets">
-    ${BASE.map((r) => check('role.' + r, ROLES[r].n, s.roles[r])).join('')}
+    ${check('byCount', 'وزّع الأدوار حسب العدد', s.byCount)}
+    ${s.byCount ? '' : BASE.map((r) => check('role.' + r, ROLES[r].n, s.roles[r])).join('') + `
     <label class="row"><span>عدد المافيا</span>${opts('mafia', [[0, 'حسب العدد'], [1, '1'], [2, '2'], [3, '3']])}</label>
-    ${check('kind.silencer', KINDS.silencer.n, s.kinds.silencer)}
+    ${check('kind.silencer', KINDS.silencer.n, s.kinds.silencer)}`}
   </div>
+  ${s.byCount ? '<p class="note">كل ما زاد العدد، بيدخلوا أدوار جديدة لحالهم. طفّيها إذا بدك تختار بإيدك.</p>' : ''}
   <p class="note">أكثر إشي 3 مافيا: الشيخ بيقتل، والتسكيت بيسكّت، والإكسترا معهم بدون دور بالليل.</p>
   ${extras()}
   <h3>طريقة اللعب</h3>
@@ -408,7 +416,7 @@ function lobby() {
 }
 
 // ---------- الإضافات المدفوعة ----------
-const BASE = ['doctor', 'detective', 'sniper', 'chief', 'son'];
+const BASE = ['doctor', 'detective', 'son', 'chief', 'sniper', 'guard', 'traitor', 'nurse', 'twin'];
 const EXTRA = ['neighbor', 'mukhtar', 'stubborn'];
 const THEMES = { stone: 'حارة الحجر', yafa: 'يافا', nablus: 'نابلس', ramadan: 'ليالي رمضان' };
 const FIGS = { kufiya: 'أبو كوفية', thobe: 'أم التوب', elder: 'الختيار', cat: 'بسة الحارة', chef: 'الكنفاني' };
@@ -476,13 +484,14 @@ on.plus = (m) => {
 
 function narratorPanel() {
   if (S.me.role !== 'narrator' || S.phase !== 'night') return '';
-  const does = { kill: 'بقتل', silencer: 'بسكّت', doctor: 'بحمي', detective: 'بسأل عن', sniper: 'بطخ', neighbor: 'بتراقب' };
+  const does = { kill: 'بقتل', silencer: 'بسكّت', doctor: 'بحمي', nurse: 'بتحمي', guard: 'بحرس', detective: 'بسأل عن', sniper: 'بطخ', neighbor: 'بتراقب' };
   const rows = [];
   const row = (p, k, t) => p && rows.push(`<li><b>${esc(p.name)}</b> <span>${info(p).n}</span> <em>${t === undefined ? 'لسا ما اختار' : t ? `${does[k]} ${esc(name(t))}` : 'تخطّى'}</em></li>`);
   const live = S.players.filter((p) => p.alive);
   row(P(S.killer), 'kill', S.killed);
   row(live.find((p) => p.sub === 'silencer'), 'silencer', S.hush);
-  for (const p of live) if (does[p.role]) row(p, p.role, p.acted ? p.target : undefined);
+  const doctorAlive = live.some((p) => p.role === 'doctor');
+  for (const p of live) if (does[p.role] && !(p.role === 'nurse' && doctorAlive)) row(p, p.role, p.acted ? p.target : undefined);
   return `<ul class="story">${rows.join('')}</ul>`;
 }
 
@@ -585,7 +594,7 @@ document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-ho
 
 // ---------- المعلّق ----------
 // بنادي على كل الأدوار اللي باللعبة، حتى لو صاحب الدور مات، عشان ما ينكشف إشي
-const hasSilencer = () => Engine.mafiaKinds(Engine.composition(S.players.filter((p) => p.role !== 'narrator').length, S.settings).mafia, S.settings.kinds).includes('silencer');
+const hasSilencer = () => Engine.mafiaKinds(Engine.composition(S.players.filter((p) => p.role !== 'narrator').length, S.settings).mafia, S.settings).includes('silencer');
 // بالفاصل: إعلان الليل أو تنييم اللي خلص دوره. وبعده منصحّي اللي عليه الدور
 const nightClips = (rest, prev, k) => (rest
   ? [prev ? `${prev === 'silencer' ? 'mafia' : prev}_s` : S.round > 1 ? 'night2' : 'night']

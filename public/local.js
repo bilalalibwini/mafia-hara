@@ -1,7 +1,7 @@
 'use strict';
 // ---------- الجوال الواحد ----------
 // نفس محرك القواعد بشتغل جوّا المتصفح، والشاشة بتعرض للي ماسك الجوال بس اللي إله حق يشوفه
-const setup = { names: [], looks: {}, judge: false, mafia: 0, reveal: true, gap: 5, day: 180, style: 'free', turn: 60, roles: {}, kinds: { silencer: true }, ...(disk.get('local') || {}) };
+const setup = { names: [], looks: {}, judge: false, mafia: 0, reveal: true, gap: 5, day: 180, style: 'free', turn: 60, roles: {}, kinds: { silencer: true }, byCount: true, ...(disk.get('local') || {}) };
 setup.mafia = Math.min(setup.mafia, 3);
 setup.roles = { doctor: true, detective: true, sniper: true, chief: true, son: true, ...setup.roles };
 const WATCHER = { id: 'none', role: null, sub: null, alive: false, notes: [], voice: 0, plus: 0, fig: null };
@@ -15,7 +15,7 @@ function screen(n) { document.body.dataset.screen = n; }
 function paintSetup() {
   const n = setup.names.length;
   const c = Engine.composition(Math.max(4, n), setup);
-  const kinds = Engine.mafiaKinds(c.mafia, setup.kinds);
+  const kinds = Engine.mafiaKinds(c.mafia, setup);
   const comp = [...kinds.map((k) => [k, 1]), ...Object.entries(c).map(([r, k]) => [r, r === 'mafia' ? k - kinds.length : k])].filter(([, k]) => k);
   const sw = (key, text, val) => `<label class="row"><span>${text}</span><input type="checkbox" class="sw" data-l="${key}" ${val ? 'checked' : ''}></label>`;
   const pickOne = (key, list, val) => `<select data-l="${key}">${list.map(([v, t]) => `<option value="${v}" ${String(v) === String(val) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
@@ -32,9 +32,10 @@ function paintSetup() {
   <h3>الأدوار ${n < 4 ? '(لو كنتوا 4)' : ''}</h3>
   <ul class="comp">${comp.map(([r, k]) => `<li class="${KINDS[r] ? 'mafia' : r}">${roleIcon(r)}<span>${(KINDS[r] || ROLES[r]).n}${k > 1 ? ` × ${k}` : ''}</span></li>`).join('')}</ul>
   <div class="sets">
-    ${BASE.map((r) => sw('roles.' + r, ROLES[r].n, setup.roles[r])).join('')}
+    ${sw('byCount', 'وزّع الأدوار حسب العدد', setup.byCount)}
+    ${setup.byCount ? '' : `${BASE.map((r) => sw('roles.' + r, ROLES[r].n, setup.roles[r])).join('')}
     ${sw('kinds.silencer', KINDS.silencer.n, setup.kinds.silencer)}
-    <label class="row"><span>عدد المافيا</span>${pickOne('mafia', [[0, 'حسب العدد'], [1, 1], [2, 2], [3, 3]], setup.mafia)}</label>
+    <label class="row"><span>عدد المافيا</span>${pickOne('mafia', [[0, 'حسب العدد'], [1, 1], [2, 2], [3, 3]], setup.mafia)}</label>`}
     <label class="row"><span>طريقة النهار</span>${pickOne('style', [['free', 'نقاش مفتوح'], ['classic', 'الكلاسيكية']], setup.style)}</label>
     ${setup.style === 'classic' ? `<label class="row"><span>وقت كل لاعب بالكلام</span>${pickOne('turn', [[30, '30 ثانية'], [45, '45 ثانية'], [60, 'دقيقة'], [90, 'دقيقة ونص']], setup.turn)}</label>` : `<label class="row"><span>وقت النقاش</span>${pickOne('day', [[60, 'دقيقة'], [120, 'دقيقتين'], [180, '3 دقايق'], [300, '5 دقايق']], setup.day)}</label>`}
     ${setup.judge ? `<label class="row"><span>الفاصل بين الأدوار بالليل</span>${pickOne('gap', [[5, '5 ثواني'], [8, '8 ثواني'], [10, '10 ثواني'], [15, '15 ثانية']], setup.gap)}</label>` : ''}
@@ -74,7 +75,7 @@ function localBegin() {
   if (setup.judge) judge = room.add('الحكم').player;
   for (const n of setup.names) { const r = room.add(n); if (r.error) return toast(`${n}: ${r.error}`); if (Number.isInteger(setup.looks[n])) r.player.look = setup.looks[n]; }
   const host = [...room.players.values()][0];
-  room.configure(host, { judge: judge ? judge.id : null, mafia: setup.mafia, reveal: setup.reveal, day: setup.day, style: setup.style, turn: setup.turn, roles: setup.roles, kinds: setup.kinds, chat: false, voice: false });
+  room.configure(host, { judge: judge ? judge.id : null, mafia: setup.mafia, reveal: setup.reveal, day: setup.day, style: setup.style, turn: setup.turn, byCount: setup.byCount, roles: setup.roles, kinds: setup.kinds, chat: false, voice: false });
   winEls.clear();
   $('wins').innerHTML = '';
   L = { room, judge, who: null, queue: [], covered: true, steps: null, voting: false, phaseId: null };
@@ -100,7 +101,7 @@ function onPhase() {
   if (r.phase === 'night') {
     if (L.judge) {
       const has = (f) => seats().find(f);
-      L.steps = [{ k: 'mafia', p: r.killer() }, { k: 'silencer', p: has((p) => p.sub === 'silencer') }, ...['doctor', 'detective', 'sniper'].map((k) => ({ k, p: has((p) => p.role === k) }))].filter((s) => s.p);
+      L.steps = [{ k: 'mafia', p: r.killer() }, { k: 'silencer', p: has((p) => p.sub === 'silencer') }, { k: 'doctor', p: r.healer() || has((p) => p.role === 'doctor' || p.role === 'nurse') }, ...['guard', 'detective', 'sniper'].map((k) => ({ k, p: has((p) => p.role === k) }))].filter((s) => s.p);
       L.step = 0;
       rest(Math.max(setup.gap, 8));
     } else { L.queue = r.alive().map((p) => p.id); nextTurn(); }
@@ -171,6 +172,7 @@ const JUDGE = {
   mafia: ['صحّي المافيا', 'كلهم بفتحوا عيونهم.'],
   silencer: ['المافيا لسا صاحيين', 'اسأل مافيا التسكيت: مين بده يسكّت بكرا؟'],
   doctor: ['صحّي الطبيب', 'مين بده يحمي الليلة؟'],
+  guard: ['صحّي الحارس', 'مين بده يحرس الليلة؟ إذا المافيا هجمت عليه، الحارس بموت مكانه.'],
   detective: ['صحّي الشايب', 'عن مين بسأل؟ جاوبه بإشارة راس، بدون ما تحكي.'],
   sniper: ['صحّي القناص', 'بده يطخ حدا؟ معه رصاصة وحدة للعبة كلها.'],
 };
@@ -296,7 +298,7 @@ window.addEventListener('beforeunload', (e) => { if (L && L.room.phase !== 'ende
 // ---------- الدليل ----------
 function guideHtml() {
   const role = (k, x) => `<li>${roleIcon(k)}<span><b>${x.n}</b>${x.d}</span></li>`;
-  const town = ['citizen', 'chief', 'son', 'doctor', 'detective', 'sniper', ...(shop.open ? EXTRA : [])];
+  const town = ['citizen', 'doctor', 'detective', 'son', 'chief', 'sniper', 'guard', 'nurse', 'twin', ...(shop.open ? EXTRA : [])];
   return `<h3>دليل اللعبة</h3>
   <p>في الحارة مافيا متخبية بين الناس. الصالحين بدهم يكشفوهم، والمافيا بدها تخلّص على الباقي قبل ما تنكشف.</p>
   <details open><summary>كيف بتمشي اللعبة</summary><ol class="steps">
@@ -309,8 +311,12 @@ function guideHtml() {
   <details><summary>مين بربح</summary><ul class="plain">
     <li><b>الصالحين:</b> لما ما يضل ولا مافيا.</li>
     <li><b>المافيا:</b> لما يصير عددهم قد الباقيين أو أكثر.</li></ul></details>
-  <details><summary>أدوار المافيا</summary><ul class="roles">${Object.entries(KINDS).map(([k, x]) => role(k, x)).join('')}</ul></details>
+  <details><summary>أدوار المافيا</summary><ul class="roles">${Object.entries(KINDS).map(([k, x]) => role(k, x)).join('')}${role('traitor', ROLES.traitor)}</ul></details>
   <details><summary>أدوار الصالحين</summary><ul class="roles">${town.map((k) => role(k, ROLES[k])).join('')}</ul></details>
+  <details><summary>الأدوار حسب العدد</summary><ul class="plain">
+    <li><b>المافيا:</b> واحد لحد 6 لاعبين، اثنين من 7، وثلاثة من 12.</li>
+    ${Object.entries(Engine.FROM).map(([k, n]) => `<li><b>${ROLES[k].n}:</b> من ${n} لاعبين.</li>`).join('')}
+    <li>والباقي مواطنين صالحين.</li></ul></details>
   <details><summary>طرق اللعب</summary><ul class="plain">
     <li><b>أونلاين:</b> واحد بفتح غرفة وببعت الكود، وكل واحد بفوت من جهازه.</li>
     <li><b>جوال واحد:</b> بتكتبوا الأسماء وبتمرّروا الجوال. كل واحد بشوف شاشته لحاله.</li>
